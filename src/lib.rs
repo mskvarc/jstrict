@@ -200,6 +200,7 @@ pub use crate::serde::{
     from_slice,
     from_str,
     from_value,
+    to_raw_value,
     to_string,
     to_value,
     to_vec,

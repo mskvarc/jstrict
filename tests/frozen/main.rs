@@ -20,6 +20,8 @@ mod parsing;
 mod pointers;
 mod raw_values;
 mod raw_views;
+#[cfg(feature = "serde")]
+mod raw_writing;
 mod reading_tokens;
 mod redacted_errors;
 #[cfg(feature = "serde")]

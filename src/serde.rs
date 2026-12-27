@@ -33,8 +33,8 @@ pub use crate::serde::{
     serializer::{SerializeArray, SerializeObject, Serializer},
 };
 
-use crate::{document::Document, error::Error, value::Value, value_ref::ValueRef};
-use alloc::{string::String, vec::Vec};
+use crate::{document::Document, error::Error, raw_value::RawValue, value::Value, value_ref::ValueRef};
+use alloc::{boxed::Box, string::String, vec::Vec};
 use core::marker::PhantomData;
 use serde_core::{Deserialize, Serialize, de::DeserializeOwned};
 #[cfg(feature = "std")]
@@ -205,6 +205,39 @@ pub fn from_value<'a, T: Deserialize<'a>>(value: impl Into<ValueRef<'a>>) -> Res
 #[doc(alias = "to_string_pretty")]
 pub fn to_string<T: ?Sized + Serialize>(value: &T) -> Result<String, Error> {
     text::string(value)
+}
+
+/// Writes a type as compact JSON and keeps the text as a [`RawValue`], which knows that it's JSON.
+///
+/// It saves the check that you'd need to make one out of the text of [`to_string`]. Use it for a part of a message that
+/// you write once and send many times, inside of other types.
+///
+/// ```
+/// use jstrict::RawValue;
+/// use serde::Serialize;
+///
+/// #[derive(Serialize)]
+/// struct Message<'a> {
+///     to: &'a str,
+///     body: &'a RawValue,
+/// }
+///
+/// let body = jstrict::to_raw_value(&["a long", "list"])?;
+/// for to in ["ann", "bob"] {
+///     let message = jstrict::to_string(&Message { to, body: &body })?;
+///     assert_eq!(
+///         message,
+///         format!(r#"{{"to":"{to}","body":["a long","list"]}}"#)
+///     );
+/// }
+/// # Ok::<(), jstrict::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// The type holds something that JSON can't, as [`to_value`] explains.
+pub fn to_raw_value<T: ?Sized + Serialize>(value: &T) -> Result<Box<RawValue>, Error> {
+    to_string(value).map(|text| RawValue::from_box(text.into()))
 }
 
 /// Writes a type as compact JSON in UTF-8, as [`to_string`] does. The vector can have just as much memory to spare.
