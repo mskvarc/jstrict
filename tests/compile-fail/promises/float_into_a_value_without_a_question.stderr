@@ -1,0 +1,42 @@
+error[E0277]: the trait bound `Value: From<f64>` is not satisfied
+ --> promises/float_into_a_value_without_a_question.rs:4:28
+  |
+4 |     let _: Value = 1.5_f64.into();
+  |                            ^^^^ the trait `From<f64>` is not implemented for `Value`
+  |
+  = help: `Value` implements trait `From<T>`:
+            From<&Document>
+            From<&NumberBuf>
+            From<&Value>
+            From<&jstrict::Array>
+            From<&jstrict::Number>
+            From<&jstrict::Object>
+            From<&jstrict::Str>
+            From<&std::string::String>
+            From<&str>
+            From<ArrayRef<'_>>
+            From<Box<str>>
+            From<Cow<'_, str>>
+            From<NumberBuf>
+            From<ObjectRef<'_>>
+            From<ValueRef<'_>>
+            From<Vec<T>>
+            From<bool>
+            From<char>
+            From<i128>
+            From<i16>
+            From<i32>
+            From<i64>
+            From<i8>
+            From<isize>
+            From<jstrict::Array>
+            From<jstrict::Object>
+            From<jstrict::Str>
+            From<std::string::String>
+            From<u128>
+            From<u16>
+            From<u32>
+            From<u64>
+            From<u8>
+            From<usize>
+  = note: required for `f64` to implement `Into<Value>`

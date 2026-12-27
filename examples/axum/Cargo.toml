@@ -1,0 +1,23 @@
+[package]
+name = "jstrict-example-axum"
+version = "0.0.0"
+edition = "2024"
+authors = ["Matej Škvarč <matej@skvarc.com>"]
+# Copy the code without keeping a notice, unlike that of the crate.
+license = "MIT-0"
+description = "An axum service that reads and writes its JSON with jstrict."
+publish = false
+
+# A package of its own, so that the tests of the crate don't build a web server, and Miri doesn't either. axum's own `Json`
+# is behind its feature `json`, which stays off because the one here takes its place.
+[dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+jstrict = { path = "../..", features = ["serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
+tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread"] }
+
+[dev-dependencies]
+tower = { version = "0.5.3", features = ["util"] }
+
+[lints]
+workspace = true

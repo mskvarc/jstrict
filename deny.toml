@@ -1,0 +1,29 @@
+# Permissive licences only, matching the crate's own MIT OR Apache-2.0. A licence is added when a dependency first
+# brings it in, and an allowance that no dependency uses is a warning.
+
+[graph]
+all-features = true
+
+[licenses]
+confidence-threshold = 0.93
+# foldhash, which hashes the keys of large objects, has the Zlib licence. Only the tests bring in the other two.
+allow = ["Apache-2.0", "Apache-2.0 WITH LLVM-exception", "MIT", "Unicode-3.0", "Zlib"]
+# None of these is a dependency of the crate. libfuzzer-sys is in the fuzz workspace and holds the sources of LLVM's
+# libFuzzer. matchit is the router of axum, which the axum example uses, and that example has a licence of its own.
+exceptions = [{ crate = "jstrict-example-axum", allow = ["MIT-0"] }, { crate = "libfuzzer-sys", allow = ["NCSA"] }, { crate = "matchit", allow = ["BSD-3-Clause"] }]
+unused-license-exception = "allow"
+
+[advisories]
+db-urls = ["https://github.com/rustsec/advisory-db"]
+yanked = "deny"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# `tests/oracles` is a dev-dependency by path, which has no version.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

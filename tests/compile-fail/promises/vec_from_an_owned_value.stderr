@@ -1,0 +1,16 @@
+error[E0277]: the trait bound `Vec<Value>: TryFrom<Value>` is not satisfied
+ --> promises/vec_from_an_owned_value.rs:4:48
+  |
+4 |     let _: Result<Vec<Value>, _> = Value::Null.try_into();
+  |                                                ^^^^^^^^ the trait `From<Value>` is not implemented for `Vec<Value>`
+  |
+help: the trait `From<Value>` is not implemented for `Vec<Value>`
+      but trait `From<jstrict::Array>` is implemented for it
+ --> $WORKSPACE/src/value/array.rs
+  |
+  | impl From<Array> for Vec<Value> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: for that trait implementation, expected `jstrict::Array`, found `Value`
+  = note: required for `Value` to implement `Into<Vec<Value>>`
+  = note: required for `Vec<Value>` to implement `TryFrom<Value>`
+  = note: required for `Value` to implement `TryInto<Vec<Value>>`

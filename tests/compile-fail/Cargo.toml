@@ -1,0 +1,28 @@
+[package]
+name = "jstrict-compile-fail"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Code that jstrict must not compile, with the messages that a user sees."
+publish = false
+
+# A package of its own, because every program here is compiled with all of its dev-dependencies, and those of the crate are
+# many.
+[dev-dependencies]
+jstrict = { path = "../.." }
+trybuild = "1.0.128"
+
+[[test]]
+name = "borrows"
+path = "borrows.rs"
+
+[[test]]
+name = "json"
+path = "json.rs"
+
+[[test]]
+name = "promises"
+path = "promises.rs"
+
+[lints]
+workspace = true

@@ -1,0 +1,146 @@
+//! A parsed text with the location of every value.
+//!
+//! `table` holds the nodes of the text, and `decoded` the strings that had an escape. `builder` writes both, in the
+//! order of the text. `node_ref` is a value or a key of a document, and `children` walks through a container. `lookup`
+//! finds the members of an object by key, and `checkpoints` works out lines and columns. `path` finds the path to where
+//! a text breaks off.
+
+mod builder;
+mod checkpoints;
+mod children;
+mod decoded;
+mod lookup;
+mod node_ref;
+mod path;
+mod table;
+
+pub(crate) use crate::document::{
+    builder::TableBuilder,
+    children::Children,
+    decoded::Decoded,
+    lookup::{Found, LargeObject},
+    node_ref::NodeRef,
+    table::{NONE, Node, NodeKind, ROOT, Table, unquoted},
+};
+
+use crate::{document::checkpoints::Checkpoints, location::Location, span::Span};
+use alloc::{string::String, vec::Vec};
+
+/// A parsed JSON text. It's read-only, and it knows the location of every value in it.
+///
+/// A document owns its text and has no lifetime, so you can store it, return it and share it between threads. To share
+/// one, put it in an `Arc<Document>` and pass `shared.root()` to functions that take `impl Into<ValueRef>`.
+/// [`root`](Document::root) returns a [`ValueRef`](crate::ValueRef), which reads documents and [`Value`](crate::Value)s
+/// alike.
+///
+/// # Memory
+///
+/// Besides the text, a document keeps 16 bytes for each value and each key. That list starts with space for one entry
+/// per seven bytes of text plus eight more, and unused space stays allocated until you drop the document. Counting
+/// lines takes another 8 bytes per KiB of text. In total, a document needs at least about 3.3 times the memory of its
+/// text, plus 300 bytes.
+///
+/// If you parse with [`ParseOptions::max_depth`](crate::ParseOptions::max_depth) or
+/// [`max_values`](crate::ParseOptions::max_values), it can be less, because the list then starts with space for at most
+/// 4 KiB of text and doubles when it's full. An object with many members also has an index over its keys, which takes
+/// up to 33 bytes per key.
+///
+/// If you keep many small documents, they take less memory as values, or as one document over an array of all of them.
+/// The README has numbers for a small text. Any release can change these numbers.
+///
+/// # Formatting and comparing
+///
+/// `Display` writes compact JSON, and `{:#}` indents it. Other flags have no effect. [`source`](Document::source)
+/// returns the original text. `==` and `Hash` work as for [`Value`](crate::Value), so members with a duplicate key
+/// match one to one, which departs from the letter of RFC 6902 section 4.6.
+///
+/// A document only counts lines when you ask for one, and it remembers the result. That's why clippy's
+/// `mutable_key_type` warns if you put a document or a [`ValueRef`](crate::ValueRef) in a set or use it as a map key.
+/// Both are safe there, because `==` and `Hash` depend only on the JSON. To turn the warning off, add this line to your
+/// `clippy.toml`:
+///
+/// ```toml
+/// ignore-interior-mutability = ["..", "jstrict::Document"]
+/// ```
+///
+/// ```
+/// use jstrict::Document;
+///
+/// let doc = Document::parse(r#"{ "name": "Ada", "born": 1815 }"#)?;
+/// let born = doc.root().get_required("born")?;
+/// assert_eq!(u16::try_from(born)?, 1815);
+/// assert_eq!(born.location().map(|at| at.column()), Some(26));
+/// assert_eq!(doc.to_string(), r#"{"name":"Ada","born":1815}"#);
+/// # Ok::<(), jstrict::Error>(())
+/// ```
+pub struct Document {
+    /// The text.
+    source: String,
+    /// Its values and keys.
+    table: Table,
+    /// The objects with many members, in node order.
+    large: Vec<LargeObject>,
+    /// What lines and columns are counted from.
+    checkpoints: Checkpoints,
+}
+
+impl Clone for Document {
+    /// The copy counts lines from scratch.
+    fn clone(&self) -> Self {
+        Document {
+            source: self.source.clone(),
+            table: self.table.clone(),
+            large: self.large.clone(),
+            checkpoints: Checkpoints::new(self.source.len()),
+        }
+    }
+}
+
+impl Document {
+    /// The document of the text `source`, for which the parser built `table` and its `large` objects.
+    pub(crate) fn new(source: String, table: Table, large: Vec<LargeObject>) -> Document {
+        Document {
+            checkpoints: Checkpoints::new(source.len()),
+            source,
+            table,
+            large,
+        }
+    }
+
+    /// Returns the text that was parsed, unchanged.
+    ///
+    /// For the text of a single value, use [`ValueRef::source`](crate::ValueRef::source).
+    ///
+    /// ```
+    /// use jstrict::Document;
+    ///
+    /// let doc = Document::parse("[1, 2.0]")?;
+    /// assert_eq!(doc.source(), "[1, 2.0]");
+    /// # Ok::<(), jstrict::ParseError>(())
+    /// ```
+    #[inline]
+    #[must_use]
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// Its nodes.
+    #[inline]
+    pub(crate) fn table(&self) -> &Table {
+        &self.table
+    }
+
+    /// The text of `node`, which has to belong to this document. For a string or a key it comes without quotation marks
+    /// and escapes.
+    #[inline]
+    pub(crate) fn text(&self, node: Node) -> &str {
+        let text = self.table.text(&self.source, node);
+        debug_assert!(text.is_some(), "{node:?} has no text");
+        text.unwrap_or_default()
+    }
+
+    /// The line and column of `span`, which has to start between two characters.
+    pub(crate) fn location(&self, span: Span) -> Location {
+        Location::behind(self.checkpoints.before(self.source.as_bytes(), span.start()), span)
+    }
+}

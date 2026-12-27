@@ -1,0 +1,18 @@
+error[E0004]: non-exhaustive patterns: `_` not covered
+  --> promises/match_of_an_error_kind_without_a_rest.rs:4:11
+   |
+ 4 |     match kind {
+   |           ^^^^ pattern `_` not covered
+   |
+note: `ParseErrorKind` defined here
+  --> $WORKSPACE/src/parse/error.rs
+   |
+   | pub enum ParseErrorKind {
+   | ^^^^^^^^^^^^^^^^^^^^^^^
+   = note: the matched value is of type `ParseErrorKind`
+   = note: `ParseErrorKind` is marked as non-exhaustive, so a wildcard `_` is necessary to match exhaustively
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern or an explicit pattern as shown
+   |
+10 ~         ParseErrorKind::DepthLimit | ParseErrorKind::ValueLimit | ParseErrorKind::DuplicateKey | ParseErrorKind::InputTooLarge => false,
+11 ~         _ => todo!(),
+   |

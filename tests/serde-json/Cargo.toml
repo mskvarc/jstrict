@@ -1,0 +1,23 @@
+[package]
+name = "jstrict-serde-json"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "The comparison of jstrict with serde_json."
+publish = false
+
+# A package of its own, because the tests of the crate build `serde_json` with other features than its default ones, and
+# cargo builds it once for everything that it builds together. Alone, with `cargo test --package jstrict-serde-json`, this
+# is the `serde_json` that a program gets. With `--workspace` it is the other one, and the comparison knows both.
+[dependencies]
+jstrict = { path = "../..", features = ["serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }
+toml = "1.2.3"
+
+[[test]]
+name = "differences"
+path = "differences.rs"
+
+[lints]
+workspace = true

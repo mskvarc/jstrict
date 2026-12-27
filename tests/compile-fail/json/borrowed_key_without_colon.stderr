@@ -1,0 +1,11 @@
+error: no rules expected `2`
+ --> json/borrowed_key_without_colon.rs:3:43
+  |
+3 |     let _ = jstrict::json!({"a": 1, &name 2});
+  |                                           ^ no rules expected this token in macro call
+  |
+note: while trying to match `:`
+ --> $WORKSPACE/src/json.rs
+  |
+  |     (@wrong_key [$first:tt] $key:tt : $value:tt $($rest:tt)*) => {};
+  |                                     ^

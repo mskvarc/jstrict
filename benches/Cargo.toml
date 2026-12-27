@@ -1,0 +1,29 @@
+[package]
+name = "jstrict-benches"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "The benchmarks of jstrict against other JSON parsers."
+publish = false
+
+[features]
+# Measures `serde_json` in the build that keeps the text of numbers and the order of members, as jstrict does.
+exact = ["serde_json/arbitrary_precision", "serde_json/preserve_order"]
+
+# A package of its own, because criterion compiles C under Miri too, which the parsers of the tests do not. Miri builds
+# every dev-dependency of the crate, for targets whose C compiler a machine may not have.
+[dependencies]
+criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
+jstrict = { path = ".." }
+jstrict-0-16 = { package = "jstrict", version = "0.16.2" }
+serde_json = "1.0.157"
+simd-json = { version = "0.19.0", default-features = false, features = ["runtime-detection"] }
+sonic-rs = "0.5.12"
+
+[[bench]]
+name = "compare"
+path = "compare/main.rs"
+harness = false
+
+[lints]
+workspace = true

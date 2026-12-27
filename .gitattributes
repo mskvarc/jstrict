@@ -1,0 +1,2 @@
+# Git never converts a line ending, so test data is the same bytes in every checkout, on Windows too.
+* -text

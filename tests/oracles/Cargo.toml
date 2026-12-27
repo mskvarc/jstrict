@@ -1,0 +1,27 @@
+[package]
+name = "jstrict-oracles"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Other JSON parsers and slow references, which the tests and fuzz targets of jstrict compare with."
+publish = false
+
+# The versions with `=` are the parsers that are compared, and this is the only manifest that pins them. `departures` in
+# each file of `src/parsers/` lists where one departs from RFC 8259, so a new version is a change to that list.
+[dependencies]
+# Without `std`, which would else be on in every test of the crate that is there to run without it.
+jstrict = { path = "../..", default-features = false }
+jstrict-0-16 = { package = "jstrict", version = "=0.16.2" }
+num-bigint = "0.5.1"
+serde = { version = "1.0.230", default-features = false, features = ["std"] }
+serde_json = { version = "=1.0.157", features = ["arbitrary_precision", "float_roundtrip", "preserve_order", "unbounded_depth"] }
+serde_stacker = "0.1.14"
+simd-json = { version = "=0.19.0", default-features = false, features = ["runtime-detection"] }
+stacker = "0.1.25"
+
+# It builds neither for a big-endian target nor for x86 with 32 bits.
+[target.'cfg(all(target_endian = "little", target_pointer_width = "64"))'.dependencies]
+sonic-rs = "=0.5.12"
+
+[lints]
+workspace = true

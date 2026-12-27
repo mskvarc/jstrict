@@ -1,0 +1,53 @@
+name: Standard Conformance
+description: Report a place where the crate does not follow RFC 8259, ECMA-404, RFC 8785, RFC 6902 section 4.6 or the number text of ECMA-262.
+labels: ["bug", "conformance"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The crate reads and writes the JSON of RFC 8259 and ECMA-404, writes the canonical form of RFC 8785, compares values as RFC 6902 section 4.6 does, and writes floating-point numbers as `Number::toString` of ECMA-262 does. Behaviour these documents do not define is a feature request.
+
+        Two departures are deliberate. A float that is negative zero is written as `-0`, where ECMA-262 gives `0`, and only canonical output writes `0`. Members with a duplicate key match one to one when values are compared, where the letter of RFC 6902 does not count them.
+
+        If another library reads or writes JSON differently, check the text of the standard first. The crate follows the standard, not other implementations.
+  - type: input
+    id: section
+    attributes:
+      label: Section
+      description: The standard and the section the crate does not follow.
+      placeholder: "RFC 8259 section 7"
+    validations:
+      required: true
+  - type: textarea
+    id: standard
+    attributes:
+      label: What the standard says
+      description: Quote the text that requires the behaviour.
+    validations:
+      required: true
+  - type: textarea
+    id: behaviour
+    attributes:
+      label: What the crate does
+      description: The code, and the output or error that shows the difference.
+      render: rust
+    validations:
+      required: true
+  - type: textarea
+    id: dependency
+    attributes:
+      label: Dependency line
+      description: The `jstrict` line from your `Cargo.toml`.
+      placeholder: 'jstrict = "1.0.0"'
+      render: toml
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and this is not a duplicate.
+          required: true
+        - label: This is about what the standard says, not about how another library behaves.
+          required: true

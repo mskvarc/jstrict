@@ -1,0 +1,11 @@
+error[E0425]: cannot find value `True` in this scope
+ --> json/unknown_name.rs:2:44
+  |
+2 |     let _ = jstrict::json!({"id": 7, "on": True});
+  |                                            ^^^^ not found in this scope
+  |
+help: you may want to use a bool value instead
+  |
+2 -     let _ = jstrict::json!({"id": 7, "on": True});
+2 +     let _ = jstrict::json!({"id": 7, "on": true});
+  |

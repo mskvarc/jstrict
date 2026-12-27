@@ -1,0 +1,317 @@
+//! The text that the parser reads, by places in it.
+//!
+//! All pointers of the parser are here. The only other place in the parser with unsafe code is `read`, which takes over
+//! the buffer of a text. A [`Place`] is a pointer that's never past the end of the text, and [`PADDING`] zero bytes
+//! follow the text. So every read of a fixed number of bytes stays in the buffer without a check.
+//!
+//! This rests on three things. [`PaddedText`] keeps the zero bytes after the text, and nothing else can create one. A
+//! place only moves forward over bytes that aren't zero, so it can't leave the text. The scans say which bytes those
+//! are, and `scan` documents what they promise. Each `SAFETY` comment names the one it needs.
+//!
+//! No token contains a zero byte. So a zero byte in the text ends a scan in the same way as the end of the text, and
+//! only a fault has to tell the two apart.
+
+use crate::{
+    number::grammar::Cursor,
+    parse::{
+        expected::Expected,
+        fault::{Fault, FaultKind},
+        padded::{PADDING, PaddedText},
+    },
+    scan,
+};
+use core::{marker::PhantomData, ops::Range, ptr::NonNull};
+
+/// The text.
+#[derive(Clone, Copy)]
+pub(super) struct Source<'a> {
+    /// The text and the zero bytes.
+    padded: &'a PaddedText<'a>,
+    /// The place of its first byte.
+    start: Place<'a>,
+}
+
+/// The place of a byte in a [`PaddedText`], or the end of the text.
+#[derive(Clone, Copy)]
+pub(super) struct Place<'a> {
+    /// The byte, or the first zero byte after the text.
+    byte: NonNull<u8>,
+    /// Borrows the text, so that nothing changes or moves it while there's a place in it.
+    text: PhantomData<&'a [u8]>,
+}
+
+/// A byte of the text and its place, or the end of the text. The parser moves from one to the next.
+#[derive(Clone, Copy)]
+pub(super) struct Byte<'a> {
+    /// Where it is.
+    place: Place<'a>,
+    /// The byte itself, or 0 at the end of the text.
+    value: u8,
+}
+
+impl<'a> Source<'a> {
+    /// Creates the source for `padded`.
+    pub(super) fn new(padded: &'a PaddedText<'a>) -> Source<'a> {
+        Source {
+            padded,
+            start: Place {
+                byte: NonNull::from(padded.bytes()).cast(),
+                text: PhantomData,
+            },
+        }
+    }
+
+    /// Returns the length of the text in bytes, without the zero bytes.
+    pub(super) fn len(self) -> usize {
+        self.padded.len()
+    }
+
+    /// Returns the part of the text at `range`, or `None` if that goes past the end of the text, or starts or ends
+    /// inside a character.
+    pub(super) fn part(self, range: Range<usize>) -> Option<&'a str> {
+        self.padded.part(range)
+    }
+
+    /// Returns the byte at `offset`, or `None` from the end of the text on.
+    pub(super) fn get(self, offset: usize) -> Option<u8> {
+        if offset < self.len() {
+            self.padded.bytes().get(offset).copied()
+        } else {
+            None
+        }
+    }
+
+    /// Returns the place of the first byte.
+    pub(super) fn start(self) -> Place<'a> {
+        self.start
+    }
+
+    /// Returns the offset of `place`, which has to be a place in this source.
+    #[inline]
+    pub(super) fn offset(self, place: Place<'a>) -> usize {
+        place.byte.addr().get().wrapping_sub(self.start.byte.addr().get())
+    }
+
+    /// Returns the place at `offset`, or the end of the text if `offset` is past it.
+    #[expect(unsafe_code, reason = "a place is a pointer")]
+    #[inline]
+    pub(super) fn place(self, offset: usize) -> Place<'a> {
+        let offset = offset.min(self.len());
+        // SAFETY: the minimum with the length keeps the place in the text.
+        unsafe { self.start.add(offset) }
+    }
+
+    /// Whether `place` is after the last byte.
+    pub(super) fn is_end(self, place: Place<'a>) -> bool {
+        self.offset(place) == self.len()
+    }
+
+    /// Returns the fault of the character at `place`, or of the end of the text there, where `expected` has to be.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn unexpected(self, expected: Expected, place: Place<'a>) -> Fault {
+        self.unexpected_at(expected, self.offset(place))
+    }
+
+    /// Like [`Source::unexpected`], for the place at `offset`.
+    pub(super) fn unexpected_at(self, expected: Expected, offset: usize) -> Fault {
+        let kind = if offset < self.len() {
+            FaultKind::Character(expected)
+        } else {
+            FaultKind::End(expected)
+        };
+        Fault::new(kind, offset)
+    }
+}
+
+impl<'a> Byte<'a> {
+    /// Reads the byte at `place`.
+    #[inline]
+    fn at(place: Place<'a>) -> Byte<'a> {
+        let [value] = *place.read();
+        Byte { place, value }
+    }
+
+    /// Returns where it is.
+    #[inline]
+    pub(super) fn place(self) -> Place<'a> {
+        self.place
+    }
+
+    /// Returns the byte itself, or 0 at the end of the text.
+    #[inline]
+    pub(super) fn value(self) -> u8 {
+        self.value
+    }
+
+    /// Returns the place after it. A zero byte isn't passed, so at the end of the text this is the end again.
+    #[expect(unsafe_code, reason = "a step over a byte that is known needs no check")]
+    #[inline]
+    pub(super) fn behind(self) -> Place<'a> {
+        let length = usize::from(self.value != 0);
+        // SAFETY: `PaddedText` has zero bytes after the text, so a byte that isn't zero is in the text. `Byte::at` is
+        // the only way to make a byte, and nothing writes to the text, so the value is still what's there.
+        unsafe { self.place.add(length) }
+    }
+}
+
+impl<'a> Place<'a> {
+    /// Returns the place `length` bytes further on.
+    ///
+    /// # Safety
+    ///
+    /// The text has at least `length` bytes from here on.
+    #[expect(unsafe_code, reason = "a place is one register, and a step needs no check of the length")]
+    #[inline]
+    unsafe fn add(self, length: usize) -> Place<'a> {
+        Place {
+            // SAFETY: the caller has made sure that the text continues for `length` bytes, so the pointer stays in the
+            // buffer.
+            byte: unsafe { self.byte.add(length) },
+            text: PhantomData,
+        }
+    }
+
+    /// Returns the `N` bytes from here on.
+    #[expect(unsafe_code, reason = "a read needs no check of the length")]
+    #[inline]
+    fn read<const N: usize>(self) -> &'a [u8; N] {
+        const { assert!(N <= PADDING, "a read is no longer than the zero bytes") };
+        // SAFETY: no place is past the end of the text, and `PaddedText` has at least `N` more bytes there. It's
+        // borrowed for `'a`, so nobody writes to them.
+        unsafe { self.byte.cast().as_ref() }
+    }
+
+    /// Whether the text continues with `name` here.
+    #[inline]
+    pub(super) fn starts_with<const N: usize>(self, name: &[u8; N]) -> bool {
+        self.read() == name
+    }
+
+    /// Returns the first byte of the next token from here on, after any whitespace (RFC 8259 section 2).
+    #[inline]
+    pub(super) fn token(self) -> Byte<'a> {
+        let byte = Byte::at(self);
+        if byte.value > b' ' { byte } else { self.token_behind_whitespace() }
+    }
+
+    /// Like [`Place::token`], for when there may be something to skip.
+    #[cold]
+    #[inline(never)]
+    fn token_behind_whitespace(self) -> Byte<'a> {
+        let mut byte = Byte::at(self);
+        loop {
+            // The compiler unrolls these steps, so the CPU learns for each one how often it's the last.
+            for _ in 0..8 {
+                if !matches!(byte.value, b' ' | b'\t' | b'\n' | b'\r') {
+                    return byte;
+                }
+                byte = Byte::at(byte.behind());
+            }
+            byte = Byte::at(byte.place.behind_indentation());
+        }
+    }
+
+    /// Skips eight spaces at a time, and returns the first place where fewer than eight follow.
+    #[expect(unsafe_code, reason = "a step over bytes that are known needs no check")]
+    #[inline]
+    fn behind_indentation(self) -> Place<'a> {
+        let mut place = self;
+        while place.starts_with(b"        ") {
+            // SAFETY: a space isn't a zero byte, and `PaddedText` has zero bytes right after the text, so all eight are
+            // in the text.
+            place = unsafe { place.add(8) };
+        }
+        place
+    }
+
+    /// Returns the first byte from here on that can't be in a string as it is.
+    #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
+    #[inline]
+    pub(super) fn string_end(self) -> Byte<'a> {
+        let mut place = self;
+        loop {
+            match scan::stop(*place.read()) {
+                // SAFETY: `scan::stop` promises that none of the eight bytes is zero, so all of them are in the text.
+                None => place = unsafe { place.add(8) },
+                // SAFETY: `scan::stop` promises that no byte before the stop is zero, so all of them are in the text.
+                Some(stop) => return Byte::at(unsafe { place.add(stop) }),
+            }
+        }
+    }
+
+    /// Like [`Place::string_end`], for a key, whose length is easy to predict.
+    #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
+    #[inline]
+    pub(super) fn key_end(self) -> Byte<'a> {
+        match scan::stop_in_block(self.read()) {
+            // SAFETY: `scan::stop_in_block` promises that no byte before the stop is zero, so all of them are in the
+            // text.
+            Some(stop) => Byte::at(unsafe { self.jump(stop) }),
+            // SAFETY: `scan::stop_in_block` promises that none of the 16 bytes is zero, so all of them are in the text.
+            None => unsafe { self.add(16) }.long_key_end(),
+        }
+    }
+
+    /// Finds the end of a key of 16 bytes or more, starting after those 16. Few keys are that long, and the rest of one
+    /// is usually short, so it's read like any other string.
+    #[cold]
+    #[inline(never)]
+    fn long_key_end(self) -> Byte<'a> {
+        self.string_end()
+    }
+
+    /// Like [`Place::add`], but by a jump on `length`. The CPU predicts the jump and reads the next token before the
+    /// scan has finished. A compiler may turn the `match` into an addition, which leads to the same place but takes
+    /// longer.
+    ///
+    /// # Safety
+    ///
+    /// The text has at least `length` bytes from here on.
+    #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
+    #[inline]
+    unsafe fn jump(self, length: usize) -> Place<'a> {
+        macro_rules! arms {
+            ($($known:literal)*) => {
+                match length {
+                    // SAFETY: the caller has made sure that the text continues for `length` bytes, and this arm adds
+                    // exactly that many.
+                    $($known => unsafe { self.add($known) },)*
+                    // SAFETY: the caller has made sure that the text continues for `length` bytes.
+                    other => unsafe { self.add(other) },
+                }
+            };
+        }
+        arms!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)
+    }
+}
+
+/// Moves the parser forward inside a number, whose grammar is in `number`.
+impl Cursor for Byte<'_> {
+    #[inline]
+    fn byte(self) -> u8 {
+        self.value
+    }
+
+    #[inline]
+    fn step(self) -> Self {
+        Byte::at(self.behind())
+    }
+
+    #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
+    #[inline]
+    fn skip_digits(self) -> Self {
+        let mut place = self.place;
+        loop {
+            match scan::digits(*place.read()) {
+                // SAFETY: `scan::digits` promises that all eight bytes are digits, so they are in the text.
+                8 => place = unsafe { place.add(8) },
+                // SAFETY: `scan::digits` promises that this many bytes are digits, so they are in the text.
+                count => return Byte::at(unsafe { place.add(count) }),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

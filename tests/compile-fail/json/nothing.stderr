@@ -1,0 +1,11 @@
+error: unexpected end of macro invocation
+ --> json/nothing.rs:2:13
+  |
+2 |     let _ = jstrict::json!();
+  |             ^^^^^^^^^^^^^^^^ missing tokens in macro arguments
+  |
+note: while trying to match meta-variable `$json:tt`
+ --> $WORKSPACE/src/json.rs
+  |
+  |     ($($json:tt)+) => {
+  |        ^^^^^^^^

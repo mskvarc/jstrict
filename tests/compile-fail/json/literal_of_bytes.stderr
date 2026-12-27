@@ -1,0 +1,17 @@
+error[E0277]: a `&[u8; 3]` does not turn into a JSON value
+ --> json/literal_of_bytes.rs:2:13
+  |
+2 |     let _ = jstrict::json!([1, b"abc"]);
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^ this needs `From<&[u8; 3]>` for `jstrict::Value`
+  |
+  = help: the trait `jstrict::__private::JsonValue` is not implemented for `&[u8; 3]`
+  = note: a float can be NaN, so write `Value::try_from(float)?`
+  = note: a list is `&list`, or `&list[..]` if it has a fixed length, and a map is `map.into_iter().collect::<jstrict::Object>()`
+  = note: a type with `Serialize` is `jstrict::to_value(&it)?`, with the feature `serde`
+  = note: a value behind more than two references is `*it`
+note: required by a bound in `jstrict::__private::value`
+ --> $WORKSPACE/src/__private.rs
+  |
+  | pub fn value(expression: impl JsonValue) -> Value {
+  |                               ^^^^^^^^^ required by this bound in `value`
+  = note: this error originates in the macro `$crate::__json` which comes from the expansion of the macro `jstrict::json` (in Nightly builds, run with -Z macro-backtrace for more info)

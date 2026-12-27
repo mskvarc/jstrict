@@ -1,0 +1,37 @@
+name: tsan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: tsan-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Must match the channel of fuzz/rust-toolchain.toml.
+  NIGHTLY: nightly-2026-09-25
+
+# A Dependabot pull request runs the quick check in check.yaml instead.
+jobs:
+  tsan:
+    name: cargo test with ThreadSanitizer
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install nightly with the source of the standard library
+        run: rustup toolchain install "$NIGHTLY" --profile minimal --component rust-src
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The standard library is built with the sanitizer too, because it would else report what it does not see there. The
+      # filter takes the tests that have several threads.
+      - run: cargo "+$NIGHTLY" test -Zbuild-std --target x86_64-unknown-linux-gnu --all-features --locked --lib --test threads --test value_ref thread
+        env:
+          RUSTFLAGS: -Zsanitizer=thread

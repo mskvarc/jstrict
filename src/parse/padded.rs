@@ -1,0 +1,145 @@
+//! A text with zero bytes after it, so that a read may go past its end.
+
+use crate::memory::{self, NoMemory};
+use alloc::string::String;
+use core::ops::Range;
+
+/// The number of zero bytes after a text, which is the length of the longest read of the parser.
+pub(super) const PADDING: usize = 16;
+
+/// [`PADDING`] zero bytes as a `str`.
+const ZEROS: &str = "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+const _: () = assert!(ZEROS.len() == PADDING);
+
+/// A text of at most `u32::MAX` bytes with [`PADDING`] zero bytes after it.
+///
+/// [`new`](Padded::new) writes the zero bytes, and nothing changes the buffer until [`into_text`](Padded::into_text)
+/// takes it apart. The memory safety of the parser depends on that.
+#[derive(Debug)]
+pub(super) struct Padded {
+    /// The text and the zero bytes.
+    buffer: String,
+    /// The length of the text without the zero bytes.
+    length: usize,
+}
+
+impl Padded {
+    /// Copies `text`. Fails if the allocation does.
+    pub(super) fn copy(text: &str) -> Result<Padded, NoMemory> {
+        Padded::new(memory::copy(text, PADDING)?)
+    }
+
+    /// Adds the zero bytes to `text`. It only moves if its buffer has too little spare capacity, and then into one that
+    /// fits. Fails if that allocation does.
+    pub(super) fn new(mut text: String) -> Result<Padded, NoMemory> {
+        let length = text.len();
+        text.try_reserve_exact(PADDING)?;
+        text.push_str(ZEROS);
+        Ok(Padded { buffer: text, length })
+    }
+
+    /// Returns the text without the zero bytes.
+    pub(super) fn text(&self) -> &str {
+        self.buffer.get(..self.length).unwrap_or_default()
+    }
+
+    /// Lends the parser the text and the zero bytes.
+    pub(super) fn lend(&self) -> PaddedText<'_> {
+        PaddedText {
+            text: self.text(),
+            bytes: self.buffer.as_bytes(),
+        }
+    }
+
+    /// Removes the zero bytes and returns the text.
+    pub(super) fn into_text(mut self) -> String {
+        self.buffer.truncate(self.length);
+        self.buffer
+    }
+}
+
+/// A text with at least [`PADDING`] zero bytes after it, in a buffer that nothing changes in the meantime.
+///
+/// Only this file creates one, from a [`Padded`] or in a buffer that the caller lends to
+/// [`copy_to`](PaddedText::copy_to). The memory safety of the parser depends on that.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct PaddedText<'t> {
+    /// The text.
+    text: &'t str,
+    /// The same bytes with the zero bytes after them.
+    bytes: &'t [u8],
+}
+
+impl<'t> PaddedText<'t> {
+    /// Copies `text` into `room`. Returns `None` if it doesn't fit in there together with the zero bytes.
+    #[inline]
+    pub(super) fn copy_to(room: &'t mut [u8], text: &'t str) -> Option<PaddedText<'t>> {
+        let (copy, behind) = room.split_at_mut_checked(text.len())?;
+        copy.copy_from_slice(text.as_bytes());
+        *behind.first_chunk_mut::<PADDING>()? = [0; PADDING];
+        Some(PaddedText { text, bytes: room })
+    }
+
+    /// Returns the length of the text.
+    pub(super) fn len(&self) -> usize {
+        self.text.len()
+    }
+
+    /// Returns the bytes of the text with the zero bytes after them. Whatever comes after those means nothing.
+    pub(super) fn bytes(&self) -> &'t [u8] {
+        self.bytes
+    }
+
+    /// Returns the part of the text at `range`, or `None` if that goes past the end of the text, or starts or ends
+    /// inside a character.
+    pub(super) fn part(&self, range: Range<usize>) -> Option<&'t str> {
+        self.text.get(range)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::parse::padded::{PADDING, Padded, PaddedText};
+    use alloc::{string::String, vec};
+
+    #[test]
+    fn a_text_gets_room_and_comes_back_without_it() {
+        let padded = Padded::copy("[\0]").unwrap();
+        let lent = padded.lend();
+        assert_eq!((lent.len(), lent.part(1..3)), (3, Some("\0]")));
+        assert_eq!(lent.bytes().len(), 3 + PADDING);
+        assert!(lent.bytes().iter().skip(3).all(|&byte| byte == 0));
+        assert_eq!(padded.into_text(), "[\0]");
+    }
+
+    #[test]
+    fn a_text_goes_into_a_room_only_with_zero_bytes_behind_it() {
+        for spare in 0..3 {
+            let mut room = [b'x'; 3 + PADDING + 2];
+            let room = &mut room[..3 + PADDING + spare];
+            let copy = PaddedText::copy_to(room, "[1]").unwrap();
+            assert_eq!((copy.len(), copy.part(0..3)), (3, Some("[1]")));
+            assert_eq!(copy.bytes()[..3 + PADDING], *b"[1]\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0");
+        }
+        for length in 0..3 + PADDING {
+            assert!(PaddedText::copy_to(&mut [0; 3 + PADDING][..length], "[1]").is_none(), "{length}");
+        }
+    }
+
+    #[test]
+    fn a_buffer_with_enough_room_stays_where_it_is() {
+        let mut text = String::with_capacity(2 + PADDING);
+        text.push_str("[]");
+        let before = text.as_ptr();
+        let text = Padded::new(text).unwrap().into_text();
+        assert_eq!(text.as_ptr(), before);
+    }
+
+    #[test]
+    fn a_full_buffer_grows_by_no_more_than_the_room() {
+        let text = String::from_utf8(vec![b' '; 10_000]).unwrap();
+        assert_eq!(text.capacity(), 10_000);
+        assert_eq!(Padded::new(text).unwrap().into_text().capacity(), 10_000 + PADDING);
+        assert_eq!(Padded::copy(&" ".repeat(10_000)).unwrap().into_text().capacity(), 10_000 + PADDING);
+    }
+}

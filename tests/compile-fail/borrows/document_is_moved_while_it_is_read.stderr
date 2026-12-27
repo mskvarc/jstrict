@@ -1,0 +1,16 @@
+error[E0505]: cannot move out of `document` because it is borrowed
+ --> borrows/document_is_moved_while_it_is_read.rs:6:10
+  |
+4 |     let document = Document::parse("[1]").unwrap();
+  |         -------- binding `document` declared here
+5 |     let root = document.root();
+  |                -------- borrow of `document` occurs here
+6 |     drop(document);
+  |          ^^^^^^^^ move out of `document` occurs here
+7 |     assert!(root.as_array().is_some());
+  |             ---- borrow later used here
+  |
+help: consider cloning the value if the performance cost is acceptable
+  |
+5 |     let root = document.clone().root();
+  |                        ++++++++

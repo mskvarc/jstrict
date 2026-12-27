@@ -1,0 +1,25 @@
+error[E0277]: the trait bound `jstrict::Str: From<{integer}>` is not satisfied
+ --> json/key_that_is_a_number.rs:2:37
+  |
+2 |     let _ = jstrict::json!({"a": 1, 2: "b"});
+  |             ------------------------^-------
+  |             |                       |
+  |             |                       the trait `From<{integer}>` is not implemented for `jstrict::Str`
+  |             required by a bound introduced by this call
+  |
+  = help: `jstrict::Str` implements trait `From<T>`:
+            From<&jstrict::Str>
+            From<&std::string::String>
+            From<&str>
+            From<Box<str>>
+            From<Cow<'_, str>>
+            From<char>
+            From<std::string::String>
+  = note: required for `{integer}` to implement `Into<jstrict::Str>`
+note: required by a bound in `jstrict::value::object::edit::<impl jstrict::Object>::push`
+ --> $WORKSPACE/src/value/object/edit.rs
+  |
+  | impl Object {
+...
+  |     pub fn push(&mut self, key: impl Into<Str>, value: impl Into<Value>) {
+  |                                      ^^^^^^^^^ required by this bound in `jstrict::value::object::edit::<impl Object>::push`

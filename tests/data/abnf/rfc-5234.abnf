@@ -1,0 +1,3 @@
+DIGIT          =  %x30-39
+                       ; 0-9
+HEXDIG         =  DIGIT / "A" / "B" / "C" / "D" / "E" / "F"

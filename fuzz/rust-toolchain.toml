@@ -1,0 +1,4 @@
+# The one nightly of the project. rustfmt, the docs.rs build of the docs and Miri use it too, and the workflows repeat it
+# as NIGHTLY.
+[toolchain]
+channel = "nightly-2026-09-25"

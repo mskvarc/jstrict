@@ -1,0 +1,49 @@
+version: 2
+updates:
+  - package-ecosystem: "cargo"
+    directories:
+      - "."
+      - "/fuzz"
+    schedule:
+      interval: "daily"
+    rebase-strategy: "auto"
+    allow:
+      - dependency-type: "all"
+    ignore:
+      # The parsers that tests/oracles/Cargo.toml pins. Its lists say how each release differs from RFC 8259, so a new
+      # one is a change by hand.
+      - dependency-name: "jstrict"
+      - dependency-name: "serde_json"
+      - dependency-name: "simd-json"
+      - dependency-name: "sonic-rs"
+    # One pull request for each dependency in both workspaces. The fuzz targets use tests/oracles, so a version that is
+    # raised there and not in fuzz/Cargo.lock makes that file stale.
+    groups:
+      both-workspaces:
+        group-by: "dependency-name"
+    open-pull-requests-limit: 50
+    commit-message:
+      prefix: "build"
+      include: "scope"
+  # The stable toolchain only. The nightly of fuzz/rust-toolchain.toml, which the workflows name too, is raised by hand,
+  # since a dated nightly would change every day.
+  - package-ecosystem: "rust-toolchain"
+    directories:
+      - "."
+    schedule:
+      interval: "daily"
+    rebase-strategy: "auto"
+    open-pull-requests-limit: 50
+    commit-message:
+      prefix: "build"
+      include: "scope"
+  - package-ecosystem: "github-actions"
+    directories:
+      - "."
+    schedule:
+      interval: "daily"
+    rebase-strategy: "auto"
+    open-pull-requests-limit: 50
+    commit-message:
+      prefix: "ci"
+      include: "scope"

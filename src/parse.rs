@@ -1,0 +1,204 @@
+//! Turns a text into a value or a document.
+//!
+//! `read` checks that the bytes are UTF-8 and passes a `padded` copy to `parser`, which reads it once through the
+//! positions of `source`. The parser reports what it reads to a `build`, which writes the nodes of a document or makes
+//! a value right away. `escape` decodes strings that contain an escape.
+//!
+//! A `fault` is what the core reports about a text that isn't JSON, along with what the grammar `expected` there, and
+//! `error` is what the caller sees of it. `options` are what a caller can ask for, and they become the `limits` of a
+//! parse. `build` stops at the limits for depth and for values, and `duplicates` finds the first duplicate key in the
+//! nodes.
+//!
+//! `path` reads a text again to find the path to a location in it.
+
+mod build;
+mod duplicates;
+mod error;
+mod escape;
+mod expected;
+mod fault;
+mod limits;
+mod options;
+mod padded;
+mod parser;
+mod path;
+mod read;
+mod source;
+
+pub use crate::parse::{
+    error::{ParseError, ParseErrorKind},
+    options::ParseOptions,
+};
+
+use crate::{document::Document, raw_value::RawValue, value::Value};
+use alloc::{boxed::Box, string::String, vec::Vec};
+use core::str::FromStr;
+
+impl Value {
+    /// Parses a JSON text into a value that you can change.
+    ///
+    /// The text can be a `&str`, a `String`, a `&[u8]` or anything else that has bytes. It has to hold exactly one
+    /// value of any kind, with optional whitespace around it. Use [`ParseOptions`] to refuse duplicate keys, deep
+    /// nesting and too many values.
+    ///
+    /// ```
+    /// use jstrict::Value;
+    ///
+    /// let point = Value::parse(r#"{"x": 1, "y": 2.50}"#)?;
+    /// assert_eq!(point.to_string(), r#"{"x":1,"y":2.50}"#);
+    /// assert!(Value::parse(b"[1,]").is_err());
+    /// # Ok::<(), jstrict::ParseError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The first thing in the text that [`ParseOptions`] doesn't accept, with its location. You get
+    /// [`InputTooLarge`](ParseErrorKind::InputTooLarge) for a text over `u32::MAX` bytes, or one that doesn't fit into
+    /// memory.
+    pub fn parse(text: impl AsRef<[u8]>) -> Result<Value, ParseError> {
+        ParseOptions::new().parse_value(text)
+    }
+}
+
+impl Document {
+    /// Parses a JSON text into a document, which keeps a copy of the text.
+    ///
+    /// The text can be a `&str`, a `String`, a `&[u8]` or anything else that has bytes, up to `u32::MAX` of them. It
+    /// has to hold exactly one value of any kind, with optional whitespace around it. Use [`ParseOptions`] to refuse
+    /// duplicate keys, deep nesting and too many values.
+    ///
+    /// If you have a `Vec<u8>` or a `String` that you don't need afterwards, pass it to
+    /// [`parse_owned`](Document::parse_owned), which keeps its buffer.
+    ///
+    /// ```
+    /// use jstrict::Document;
+    ///
+    /// let doc = Document::parse(r#"["a", "b"]"#)?;
+    /// assert_eq!(doc.root().as_array().map(|items| items.len()), Some(2));
+    /// # Ok::<(), jstrict::ParseError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The first thing in the text that [`ParseOptions`] doesn't accept, with its location. You get
+    /// [`InputTooLarge`](ParseErrorKind::InputTooLarge) for a text over `u32::MAX` bytes, or one that doesn't fit into
+    /// memory.
+    pub fn parse(text: impl AsRef<[u8]>) -> Result<Document, ParseError> {
+        ParseOptions::new().parse_document(text)
+    }
+
+    /// Parses a JSON text into a document that keeps the buffer you pass in.
+    ///
+    /// The buffer can be a `Vec<u8>`, a `String` or anything else that converts into a `Vec<u8>`. If it has 16 bytes to
+    /// spare, it stays where it is without another allocation. Otherwise it may move. The document keeps the buffer's
+    /// whole capacity, so a short text in a large buffer holds on to that much memory. [`parse`](Document::parse) makes
+    /// a copy of the right size instead.
+    ///
+    /// ```
+    /// use jstrict::Document;
+    ///
+    /// let body: Vec<u8> = br#"{"id": 7}"#.to_vec();
+    /// let doc = Document::parse_owned(body)?;
+    /// assert_eq!(doc.source(), r#"{"id": 7}"#);
+    /// # Ok::<(), jstrict::ParseError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Document::parse`]. The buffer is dropped in that case.
+    pub fn parse_owned(text: impl Into<Vec<u8>>) -> Result<Document, ParseError> {
+        ParseOptions::new().parse_document_owned(text)
+    }
+}
+
+impl RawValue {
+    /// Checks a JSON text and borrows the value in it, without the whitespace around it.
+    ///
+    /// It accepts the same texts as [`Value::parse`] and doesn't build anything. To check a long text, it makes a
+    /// temporary copy. If you have a `String` that you don't need anymore, use `Box::<RawValue>::try_from`, which
+    /// checks it in its own buffer. For bytes, such as the body of a request, use
+    /// [`parse_bytes`](RawValue::parse_bytes).
+    ///
+    /// ```
+    /// use jstrict::RawValue;
+    ///
+    /// let column = " {\"kind\" : \"roof\"}\n";
+    /// let raw = RawValue::parse(column)?;
+    /// assert_eq!(raw.as_str(), r#"{"kind" : "roof"}"#);
+    /// assert!(RawValue::parse("{kind: roof}").is_err());
+    /// # Ok::<(), jstrict::ParseError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Value::parse`].
+    #[doc(alias = "from_string")]
+    pub fn parse(text: &str) -> Result<&RawValue, ParseError> {
+        read::check_value(text).map(RawValue::from_text)
+    }
+
+    /// Checks the bytes of a JSON text and borrows the value in it, without the whitespace around it.
+    ///
+    /// It's [`parse`](RawValue::parse) for bytes that nobody has checked for UTF-8 yet. If they aren't UTF-8, that's an
+    /// error.
+    ///
+    /// ```
+    /// use jstrict::{ParseErrorKind, RawValue};
+    ///
+    /// let body: &[u8] = b"{\"kind\" : \"roof\"}\r\n";
+    /// assert_eq!(
+    ///     RawValue::parse_bytes(body)?.as_str(),
+    ///     r#"{"kind" : "roof"}"#
+    /// );
+    ///
+    /// let latin_1 = b"\"caf\xe9\"";
+    /// let error = RawValue::parse_bytes(latin_1).map_err(|error| error.kind());
+    /// assert_eq!(error.err(), Some(ParseErrorKind::InvalidUtf8));
+    /// # Ok::<(), jstrict::ParseError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Value::parse`].
+    #[doc(alias = "from_slice")]
+    #[doc(alias = "from_utf8")]
+    pub fn parse_bytes(bytes: &[u8]) -> Result<&RawValue, ParseError> {
+        read::check_value_in_bytes(bytes).map(RawValue::from_text)
+    }
+}
+
+/// Checks a JSON text and keeps it, without the whitespace around the value.
+///
+/// The check doesn't copy the text, but its buffer grows by 16 bytes if it has none to spare. The box is exactly as
+/// large as the value.
+///
+/// ```
+/// use jstrict::RawValue;
+///
+/// let raw: Box<RawValue> = String::from("[1, 2]").try_into()?;
+/// assert_eq!(raw.as_str(), "[1, 2]");
+/// # Ok::<(), jstrict::ParseError>(())
+/// ```
+impl TryFrom<String> for Box<RawValue> {
+    type Error = ParseError;
+
+    fn try_from(text: String) -> Result<Box<RawValue>, ParseError> {
+        read::check_value_owned(text).map(|text| RawValue::from_box(text.into_boxed_str()))
+    }
+}
+
+impl FromStr for Value {
+    type Err = ParseError;
+
+    fn from_str(text: &str) -> Result<Value, ParseError> {
+        Value::parse(text)
+    }
+}
+
+impl FromStr for Document {
+    type Err = ParseError;
+
+    fn from_str(text: &str) -> Result<Document, ParseError> {
+        Document::parse(text)
+    }
+}

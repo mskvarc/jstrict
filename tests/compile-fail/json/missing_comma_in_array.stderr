@@ -1,0 +1,9 @@
+error: no rules expected `3`
+ --> json/missing_comma_in_array.rs:2:34
+  |
+2 |     let _ = jstrict::json!([1, 2 3]);
+  |                                 -^ no rules expected this token in macro call
+  |                                 |
+  |                                 help: missing comma here
+  |
+  = note: while trying to match sequence start

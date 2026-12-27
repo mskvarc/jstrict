@@ -1,0 +1,43 @@
+name: miri
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: miri-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Must match the channel of fuzz/rust-toolchain.toml.
+  NIGHTLY: nightly-2026-09-25
+
+# A Dependabot pull request runs the quick check in check.yaml instead.
+jobs:
+  miri:
+    name: cargo miri test (${{ matrix.target }})
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # x86_64 runs the SSE2 kernels and aarch64 the NEON ones. i686 has 32-bit pointers, and s390x is big-endian, so
+        # it runs the portable kernels on the other byte order.
+        target: [x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, i686-unknown-linux-gnu, s390x-unknown-linux-gnu]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install nightly with Miri
+        run: rustup toolchain install "$NIGHTLY" --profile minimal --component miri,rust-src
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: ${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Only the unit tests: the random sequences of `tests/value/` take too long under Miri, and the unit tests cover the unsafe code of the storage.
+      - run: cargo "+$NIGHTLY" miri test --lib --all-features --target ${{ matrix.target }} --locked
+        env:
+          MIRIFLAGS: -Zmiri-strict-provenance -Zmiri-symbolic-alignment-check

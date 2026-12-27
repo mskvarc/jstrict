@@ -1,0 +1,11 @@
+error[E0597]: `document` does not live long enough
+ --> borrows/string_outlives_its_document.rs:6:9
+  |
+4 |     let name = {
+  |         ---- borrow later stored here
+5 |         let document = Document::parse(r#"{"name": "a"}"#).unwrap();
+  |             -------- binding `document` declared here
+6 |         document.root().get_required("name").unwrap().as_str().unwrap()
+  |         ^^^^^^^^ borrowed value does not live long enough
+7 |     };
+  |     - `document` dropped here while still borrowed

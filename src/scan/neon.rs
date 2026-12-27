@@ -1,0 +1,98 @@
+//! The kernel for the vectors of `aarch64`.
+//!
+//! [`flags`] finds the bytes that can't be in a string as they are, and the rest turns that into an answer. NEON has no
+//! instruction that takes one bit of each byte, so the flags of a block are narrowed to half their width, which leaves
+//! four bits for each byte.
+
+use crate::scan::stops::Stops;
+use core::arch::aarch64::{
+    uint8x16_t,
+    vceqq_u8,
+    vcleq_u8,
+    vdupq_n_u8,
+    veorq_u8,
+    vget_lane_u64,
+    vld1q_u8,
+    vmaxvq_u8,
+    vorrq_u8,
+    vreinterpret_u64_u8,
+    vreinterpretq_u16_u8,
+    vshrn_n_u16,
+};
+
+/// The number of bits that a byte has in the marks.
+pub(crate) const WIDTH: usize = 4;
+
+/// Returns the position in `block` of the first byte that can't be in a string as it is: a quotation mark, a backslash
+/// or a control character (RFC 8259 section 7). Returns `None` only if there isn't one.
+///
+/// The memory safety of the parser depends on this being right, because the parser steps over the bytes before the
+/// position, or over all 16, without a check. [`flags`] marks each of these bytes and no other, and the lowest mark
+/// belongs to the first one.
+#[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+#[inline]
+pub(crate) fn stop_in_block(block: &[u8; 16]) -> Option<usize> {
+    // SAFETY: `scan` declares this module only for targets that have NEON.
+    let marks = unsafe { marks(block) };
+    (marks != 0).then(|| marks.trailing_zeros() as usize / WIDTH)
+}
+
+/// Returns the positions in `block` of all the bytes of which [`stop_in_block`] finds the first.
+#[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+#[inline]
+pub(crate) fn stops_in_block(block: &[u8; 16]) -> Stops<WIDTH> {
+    // SAFETY: `scan` declares this module only for targets that have NEON.
+    let marks = unsafe { marks(block) };
+    Stops::new(marks)
+}
+
+/// Returns the same positions for each of four blocks, or `None` if there are none in any of them, which takes only one
+/// test.
+#[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+#[inline]
+pub(crate) fn stops_in_blocks(blocks: &[[u8; 16]; 4]) -> Option<[Stops<WIDTH>; 4]> {
+    // SAFETY: `scan` declares this module only for targets that have NEON.
+    let marks = unsafe { marks_in_blocks(blocks) };
+    marks.map(|marks| marks.map(Stops::new))
+}
+
+/// Marks each byte that can't be in a string as it is. Every byte has four bits, and the first byte has the lowest
+/// ones.
+#[inline]
+#[target_feature(enable = "neon")]
+fn marks(block: &[u8; 16]) -> u64 {
+    narrow(flags(block))
+}
+
+/// Returns the marks of each of four blocks, or `None` if there are none in any of them.
+#[inline]
+#[target_feature(enable = "neon")]
+fn marks_in_blocks(blocks: &[[u8; 16]; 4]) -> Option<[u64; 4]> {
+    let [first, second, third, fourth] = blocks;
+    let (first, second, third, fourth) = (flags(first), flags(second), flags(third), flags(fourth));
+    let all = vorrq_u8(vorrq_u8(first, second), vorrq_u8(third, fourth));
+    (vmaxvq_u8(all) != 0).then(|| [narrow(first), narrow(second), narrow(third), narrow(fourth)])
+}
+
+/// Sets all bits of each byte that can't be in a string as it is, and clears the others.
+///
+/// If you flip its bit 0x02, the quotation mark, 0x22, comes right after the control characters, so one comparison
+/// finds both.
+#[expect(unsafe_code, reason = "the load of a vector takes a pointer")]
+#[inline]
+#[target_feature(enable = "neon")]
+fn flags(block: &[u8; 16]) -> uint8x16_t {
+    // SAFETY: the block has the 16 bytes that are read, and the load doesn't need any alignment.
+    let bytes = unsafe { vld1q_u8(block.as_ptr()) };
+    let quote_or_control = vcleq_u8(veorq_u8(bytes, vdupq_n_u8(0x02)), vdupq_n_u8(0x20));
+    let solidus = vceqq_u8(bytes, vdupq_n_u8(b'\\'));
+    vorrq_u8(quote_or_control, solidus)
+}
+
+/// Keeps four bits of each byte of `flags`, in which a byte has either all of its bits set or none.
+#[inline]
+#[target_feature(enable = "neon")]
+fn narrow(flags: uint8x16_t) -> u64 {
+    let narrow = vshrn_n_u16::<4>(vreinterpretq_u16_u8(flags));
+    vget_lane_u64::<0>(vreinterpret_u64_u8(narrow))
+}

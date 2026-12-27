@@ -1,0 +1,206 @@
+//! Reads any type from a value or a document.
+//!
+//! [`Deserializer`] shows one value to the visitor of a type. `containers` goes through the items of an array and the
+//! members of an object, `key` reads a key, and `variant` reads the variant of an enum. `number` picks the Rust number
+//! that a visitor gets.
+//!
+//! An error has the location of the innermost value that didn't fit, so each value adds its own location to an error
+//! that doesn't have one yet. A type can ignore the errors of its parts and carry on, or collect them, so every value
+//! may end up with an error of its own. That's fine, because a document finds the locations of many values in time
+//! linear in its text.
+
+mod containers;
+mod key;
+mod number;
+mod variant;
+
+use crate::{
+    error::Error,
+    serde::{depth::Depth, deserializer::variant::Variant, json_text, recognition::Questions},
+    value_ref::{ValueRef, View},
+};
+use serde_core::{
+    Deserializer as SerdeDeserializer,
+    de::{DeserializeSeed, Error as _, Unexpected, Visitor},
+    forward_to_deserialize_any,
+};
+
+/// Reads a document or a value through serde.
+///
+/// You need it when some code asks for a serde deserializer, for example to run a `DeserializeSeed` or to put a wrapper
+/// from another crate around it. For everything else, [`from_value`](crate::from_value) is shorter.
+///
+/// ```
+/// use jstrict::{Deserializer, Document};
+/// use serde::Deserialize;
+///
+/// let doc = Document::parse(r#"["a", "b"]"#)?;
+/// let names = Vec::<&str>::deserialize(Deserializer::new(&doc))?;
+/// assert_eq!(names, ["a", "b"]);
+/// # Ok::<(), jstrict::Error>(())
+/// ```
+#[derive(Debug)]
+pub struct Deserializer<'a> {
+    /// The value to read.
+    value: ValueRef<'a>,
+    /// How deep it is in the whole value.
+    depth: Depth,
+    /// How the crate's types recognize this deserializer.
+    questions: Questions,
+}
+
+impl<'a> Deserializer<'a> {
+    /// Creates a deserializer for a document, a value or a part of one.
+    ///
+    /// ```
+    /// use jstrict::{Deserializer, json};
+    /// use serde::Deserialize;
+    ///
+    /// let value = json!({"port": 8080});
+    /// let port = u16::deserialize(Deserializer::new(value.get_required("port")?))?;
+    /// assert_eq!(port, 8080);
+    /// # Ok::<(), jstrict::Error>(())
+    /// ```
+    #[must_use]
+    pub fn new(value: impl Into<ValueRef<'a>>) -> Deserializer<'a> {
+        Deserializer::at(value.into(), Depth::of_a_type())
+    }
+
+    /// Creates a deserializer for a part at `depth`.
+    fn at(value: ValueRef<'a>, depth: Depth) -> Deserializer<'a> {
+        Deserializer {
+            value,
+            depth,
+            questions: Questions::default(),
+        }
+    }
+
+    /// Runs `read` on the value. If it fails with an error that has no location, the error gets the location of the
+    /// value.
+    fn locate<T>(self, read: impl FnOnce(Deserializer<'a>) -> Result<T, Error>) -> Result<T, Error> {
+        let value = self.value;
+        read(self).map_err(|error| error.or_at(|| value.location()))
+    }
+
+    /// Reads the value with `seed`. A type can refuse what this deserializer has handed it, and that error is about the
+    /// value too, so it also gets the location.
+    pub(super) fn feed<T: DeserializeSeed<'a>>(self, seed: T) -> Result<T::Value, Error> {
+        self.locate(|value| seed.deserialize(value))
+    }
+
+    /// Shows the value to `visitor` as what it is.
+    fn show<V: Visitor<'a>>(self, visitor: V) -> Result<V::Value, Error> {
+        match self.value.view() {
+            View::Null => visitor.visit_unit(),
+            View::Bool(bool) => visitor.visit_bool(bool),
+            View::Number(number) => number::show(number, visitor),
+            View::String(string) => visitor.visit_borrowed_str(string),
+            View::Array(array) => containers::show_items(array, self.inside()?, visitor),
+            View::Object(object) => containers::show_members(object, self.inside()?, visitor),
+        }
+    }
+
+    /// Returns the depth of the items or members of an array or object at this depth.
+    fn inside(&self) -> Result<Depth, Error> {
+        self.depth.deeper().map_err(Error::custom)
+    }
+
+    /// Returns the deserializer for the same value inside an option or a newtype struct.
+    fn wrapped(&self) -> Result<Deserializer<'a>, Error> {
+        let depth = self.depth.wrapped().map_err(Error::custom)?;
+        Ok(Deserializer::at(self.value, depth))
+    }
+}
+
+/// The methods for the number types, each with the function in `number` that shows a number to such a type.
+macro_rules! deserialize_numbers {
+    ($($method:ident $show:ident;)*) => {$(
+        fn $method<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+            self.locate(|value| match value.value.as_number() {
+                Some(number) => number::$show(number, visitor),
+                None => value.show(visitor),
+            })
+        }
+    )*};
+}
+
+impl<'de> SerdeDeserializer<'de> for Deserializer<'de> {
+    type Error = Error;
+
+    fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        self.locate(|value| value.show(visitor))
+    }
+
+    deserialize_numbers! {
+        deserialize_i8 show_as_integer;
+        deserialize_i16 show_as_integer;
+        deserialize_i32 show_as_integer;
+        deserialize_i64 show_as_integer;
+        deserialize_i128 show_as_integer;
+        deserialize_u8 show_as_integer;
+        deserialize_u16 show_as_integer;
+        deserialize_u32 show_as_integer;
+        deserialize_u64 show_as_integer;
+        deserialize_u128 show_as_integer;
+        deserialize_f32 show_as_f32;
+        deserialize_f64 show_as_f64;
+    }
+
+    fn deserialize_option<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        self.locate(|value| {
+            if value.value.is_null() {
+                visitor.visit_none()
+            } else {
+                visitor.visit_some(value.wrapped()?)
+            }
+        })
+    }
+
+    fn deserialize_newtype_struct<V: Visitor<'de>>(self, name: &'static str, visitor: V) -> Result<V::Value, Error> {
+        self.locate(|value| {
+            if name == json_text::RAW_NAME {
+                return match value.value.source() {
+                    Some(source) => visitor.visit_borrowed_bytes(source.as_bytes()),
+                    None => visitor.visit_byte_buf(value.value.to_string().into_bytes()),
+                };
+            }
+            if name != json_text::NAME && name != json_text::NUMBER_NAME {
+                return visitor.visit_newtype_struct(value.wrapped()?);
+            }
+            match value.value.view() {
+                View::Null | View::Bool(_) | View::String(_) => value.show(visitor),
+                View::Number(number) => visitor.visit_bytes(number.as_str().as_bytes()),
+                View::Array(_) | View::Object(_) => visitor.visit_bytes(json_text::of(value.value).as_bytes()),
+            }
+        })
+    }
+
+    fn deserialize_enum<V: Visitor<'de>>(self, _name: &'static str, _variants: &'static [&'static str], visitor: V) -> Result<V::Value, Error> {
+        self.locate(|value| match Variant::of(value.value, value.depth)? {
+            Some(variant) => visitor.visit_enum(variant),
+            None => value.show(visitor),
+        })
+    }
+
+    /// Reads the name of a field or a variant, which has to be a string in JSON. serde would also accept a number and
+    /// take it as the index of the field or variant in the Rust type, but that order isn't part of the data.
+    fn deserialize_identifier<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        self.locate(|value| match value.value.as_str() {
+            Some(name) => visitor.visit_borrowed_str(name),
+            None => Err(Error::invalid_type(Unexpected::Other(value.value.kind().with_article()), &visitor)),
+        })
+    }
+
+    /// Skips the value, however deep it is.
+    fn deserialize_ignored_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        visitor.visit_unit()
+    }
+
+    forward_to_deserialize_any! {
+        bool char str string bytes byte_buf unit unit_struct seq tuple tuple_struct map struct
+    }
+
+    fn is_human_readable(&self) -> bool {
+        self.questions.answer()
+    }
+}

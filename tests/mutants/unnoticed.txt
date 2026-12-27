@@ -1,0 +1,143 @@
+# The changes of `tests/mutants/run.py` that no test notices, and why none can or has to.
+#
+# A change stands here as often as it is missed, with the name that cargo-mutants gives it but without the line and the column.
+# A new one needs a test, or a line here under the reason that is true for it.
+
+# Bits that do not overlap, or that are the same where they do, so `|` and `^` give one answer.
+src/canonical/text.rs: replace | with ^ in by_code_units
+src/index.rs: replace | with ^ in spread
+src/parse/build/check.rs: replace | with ^ in Check::push
+src/parse/escape.rs: replace | with ^ in code_unit
+src/write/escaped_copy.rs: replace | with ^ in of_a_short_text
+src/write/text_copy.rs: replace | with ^ in copy_short
+src/write/text_copy.rs: replace | with ^ in is_plain
+
+# The other way through the same work. One of two is chosen by a length, or a fast one is left out, and both give the same
+# answer.
+src/canonical/text.rs: replace >= with < in Text<'a>::add_members
+src/compare/lockstep.rs: replace + with * in walk
+src/compare/nodes.rs: replace is_same_node -> bool with false
+src/compare/nodes.rs: replace || with && in is_same_node
+src/compare/side.rs: replace Part<'a, &'a Value>::of_a_value -> Option<Part<'a, &'a Value>> with None
+src/document/table.rs: replace >> with << in Node::is_like
+src/index.rs: replace << with >> in spread
+src/index.rs: replace > with == in Index::is_sparse
+src/index.rs: replace > with >= in Index::is_sparse
+src/index/gaps.rs: replace / with % in remove_positions
+src/index/gaps.rs: replace / with * in remove_positions
+src/index/gaps.rs: replace > with < in remove_positions
+src/index/gaps.rs: replace > with == in remove_positions
+src/index/gaps.rs: replace > with >= in remove_positions
+src/index/rings.rs: replace < with <= in Rings::close_gaps
+src/index/rings.rs: replace > with < in Rings::close_gaps
+src/index/rings.rs: replace > with == in Rings::close_gaps
+src/index/rings.rs: replace > with == in join
+src/index/rings.rs: replace > with >= in Rings::close_gaps
+src/number/float.rs: replace has_at_most -> bool with false
+src/number/normal/digits.rs: replace == with != in <impl Hash for Digits<'_>>::hash
+src/parse/duplicates.rs: replace < with <= in first_by
+src/parse/duplicates.rs: replace < with <= in first_by
+src/parse/duplicates.rs: replace < with <= in in_object
+src/parse/duplicates.rs: replace < with == in first_by
+src/parse/duplicates.rs: replace < with == in in_object
+src/parse/read.rs: replace + with * in check_value
+src/parse/read.rs: replace + with - in check_value
+src/parse/read.rs: replace match guard fault.is_end() with true in read_value
+src/serde/text/room.rs: replace < with <= in Room<'o>::hand_over_if_full
+src/serde/text/room/strings.rs: replace + with * in Room<'_>::key
+src/serde/text/room/strings.rs: replace + with * in Room<'_>::string_of_any_length
+src/serde/text/room/strings.rs: replace + with - in Room<'_>::key
+src/serde/text/room/strings.rs: replace > with == in Room<'_>::string_of_any_length
+src/serde/text/room/strings.rs: replace > with >= in Room<'_>::string_of_any_length
+src/value/nesting.rs: replace has_parts -> bool with true
+src/value/object/members.rs: replace < with <= in Members::try_from_list
+src/write/buffer.rs: replace + with * in Buffer<'r>::string_of_any_length
+src/write/buffer.rs: replace + with - in Buffer<'r>::string_of_any_length
+src/write/buffer.rs: replace - with + in Buffer<'r>::with_room
+src/write/buffer.rs: replace - with / in Buffer<'r>::with_room
+src/write/buffer.rs: replace > with < in Buffer<'r>::rest_of_a_string
+src/write/buffer.rs: replace > with < in Buffer<'r>::string_of_any_length
+src/write/buffer.rs: replace > with < in Buffer<'r>::with_room
+src/write/buffer.rs: replace > with == in Buffer<'r>::rest_of_a_string
+src/write/buffer.rs: replace > with == in Buffer<'r>::rest_of_a_string
+src/write/buffer.rs: replace > with == in Buffer<'r>::string_of_any_length
+src/write/buffer.rs: replace > with == in Buffer<'r>::with_room
+src/write/buffer.rs: replace > with >= in Buffer<'r>::rest_of_a_string
+src/write/buffer.rs: replace > with >= in Buffer<'r>::rest_of_a_string
+src/write/buffer.rs: replace > with >= in Buffer<'r>::string_of_any_length
+src/write/buffer.rs: replace > with >= in Buffer<'r>::with_room
+src/write/buffer.rs: replace Buffer<'r>::block -> Option<&mut[u8; N]> with None
+src/write/compact_source.rs: replace || with && in is_compact
+src/write/escaped_copy.rs: replace copy_blocks -> Option<Copied> with None
+src/write/text_copy.rs: delete match arm 0 in copy
+src/write/text_copy.rs: delete match arm 1..= 3 in copy
+src/write/text_copy.rs: delete match arm 17..= 32 in copy
+src/write/text_copy.rs: delete match arm 4..= 8 in copy
+src/write/text_copy.rs: delete match arm 9..= 16 in copy
+src/write/text_copy.rs: replace < with <= in copy_medium
+src/write/text_copy.rs: replace > with >= in copy_long
+src/write/text_copy.rs: replace > with >= in copy_plain
+src/write/text_copy.rs: replace > with >= in copy_plain
+src/write/text_copy.rs: replace write_short -> bool with false
+src/write/writer.rs: replace match guard format.layout() == Layout::Compact && compact_source::is_compact(node.document().table(), node.number()) with false in write
+
+# How much room is asked for at a time. It is enough, and what comes out is the same.
+src/memory.rs: replace / with % in reserve
+src/write/escaped_copy.rs: replace + with *
+src/write/output.rs: replace * with + in Output<W>::add
+src/write/output.rs: replace + with * in Output<W>::add
+src/write/output.rs: replace - with + in Output<W>::add
+src/write/output.rs: replace > with < in Output<W>::add
+src/write/output.rs: replace > with >= in Output<W>::add
+src/write/output.rs: replace > with >= in Output<W>::add
+
+# Two numbers that are compared are never equal here, because they are the positions of different members, keys or nodes, or a
+# step with an equal one changes nothing.
+src/document/table.rs: replace < with <= in Node::is_open
+src/index.rs: replace > with >= in Index::insert
+src/index/rings.rs: replace < with <= in join
+src/index/rings.rs: replace > with >= in join
+src/index/rings.rs: replace > with >= in join
+src/number/normal/exponent.rs: replace < with <= in Exponent::of_long
+src/value/object/members.rs: replace < with <= in Members::insert_at
+src/write/escaped_copy.rs: replace < with <= in copy_escaped
+
+# Only two different values with one hash of 64 bits would show it.
+src/compare/classes.rs: replace && with || in Contents<'a>::classes
+src/compare/classes.rs: replace && with || in Keyed<'_>::is_equal
+src/compare/classes.rs: replace && with || in Keyed<'_>::is_equal
+src/compare/classes.rs: replace && with || in Keyed<'_>::is_equal
+src/compare/classes.rs: replace Keyed<'_>::is_equal -> bool with true
+
+# The default of the type is what stands there already.
+src/__private.rs: replace array -> Array with Default::default()
+src/__private.rs: replace object -> Object with Default::default()
+src/serde/deserialize.rs: replace <impl Visitor<'de> for PartVisitor>::visit_none -> Result<Value, E> with Ok(Default::default())
+src/serde/deserialize.rs: replace <impl Visitor<'de> for PartVisitor>::visit_unit -> Result<Value, E> with Ok(Default::default())
+src/serde/serializer.rs: replace <impl SerdeSerializer for Serializer>::serialize_none -> Result<Value, Error> with Ok(Default::default())
+src/serde/serializer.rs: replace <impl SerdeSerializer for Serializer>::serialize_unit -> Result<Value, Error> with Ok(Default::default())
+
+# The answer is asked for only where it is this one, or something behind it finds the same.
+#
+# - `Fault::is_end`: an error of another kind drops what is found for a text that ends too early.
+# - `ValueBuilder::innermost` and `count`: the parser asks whether an open container has any part, and not how many.
+# - `Note::of`: inside of a string only a control character is a fault, and none of the notes is about one.
+# - `Key`: a value takes a key as a string from a newtype struct too.
+# - `marks_from_the_first`: no byte up to the first mark has both marks, and those above it have no meaning.
+# - `KeySerializer`: a number also knows the crate by its errors, and a key that is an array or an object is an error at
+#   any depth.
+src/parse/build/value.rs: replace count -> u32 with 1
+src/parse/error/detail.rs: replace match guard expected == Expected::StringCharacter with false in Note::of
+src/parse/fault.rs: replace Fault::is_end -> bool with true
+src/scan/word.rs: replace | with ^ in marks_from_the_first
+src/serde/deserializer/key.rs: delete match arm json_text::NAME in <impl Deserializer<'de> for Key<'de>>::deserialize_newtype_struct
+src/serde/text/key.rs: replace <impl SerdeSerializer for KeySerializer<'_, '_>>::is_human_readable -> bool with true
+src/serde/text/key.rs: replace KeySerializer<'r, 'o>::builder -> Serializer with Default::default()
+src/value/builder.rs: replace - with + in ValueBuilder::innermost
+src/value/builder.rs: replace - with + in ValueBuilder::innermost
+
+# What would show it cannot stand in a test: the end of a bracket whose location is only shown by its line and column, a text of
+# more than 4 GiB, and a type of another crate that has the name of the error of this one.
+src/document/builder.rs: replace + with * in TableBuilder::innermost
+src/parse/read.rs: replace check_length -> Result<(), ParseError> with Ok(())
+src/serde/recognition.rs: replace && with || in is_own_error

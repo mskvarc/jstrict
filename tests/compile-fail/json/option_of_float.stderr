@@ -1,0 +1,19 @@
+error[E0277]: a `Option<f64>` does not turn into a JSON value
+ --> json/option_of_float.rs:3:38
+  |
+3 |     let _ = jstrict::json!({"share": share, "id": 7});
+  |             -------------------------^^^^^-----------
+  |             |                        |
+  |             |                        this needs `From<Option<f64>>` for `jstrict::Value`
+  |             required by a bound introduced by this call
+  |
+  = help: the trait `jstrict::__private::JsonValue` is not implemented for `Option<f64>`
+  = note: a float can be NaN, so write `Value::try_from(float)?`
+  = note: a list is `&list`, or `&list[..]` if it has a fixed length, and a map is `map.into_iter().collect::<jstrict::Object>()`
+  = note: a type with `Serialize` is `jstrict::to_value(&it)?`, with the feature `serde`
+  = note: a value behind more than two references is `*it`
+note: required by a bound in `jstrict::__private::value`
+ --> $WORKSPACE/src/__private.rs
+  |
+  | pub fn value(expression: impl JsonValue) -> Value {
+  |                               ^^^^^^^^^ required by this bound in `value`

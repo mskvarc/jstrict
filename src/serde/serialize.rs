@@ -1,0 +1,116 @@
+//! Writes the crate's types to any format.
+//!
+//! When both sides are jstrict, numbers and containers are passed along as their text, so every digit survives and no
+//! value is too deep. Another format gets the parts one by one, and each number as a Rust number with the same value.
+
+use crate::{
+    document::Document,
+    number::{Number, NumberBuf},
+    serde::{
+        depth::Depth,
+        json_text::{self, CheckedText, CompactText},
+        plain_number::{NoPlainNumber, PlainInteger},
+        recognition::{Peer, is_own_error},
+    },
+    value::{Array, Object, Str, Value},
+    value_ref::{ArrayRef, ObjectRef, ValueRef, View},
+};
+use serde_core::{Serialize, Serializer, ser::Error as _};
+
+impl Serialize for ValueRef<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let depth = Depth::of_a_value();
+        Part { value: *self, depth }.serialize(serializer)
+    }
+}
+
+/// A value on its way to a format that takes the parts one by one.
+struct Part<'a> {
+    /// The value.
+    value: ValueRef<'a>,
+    /// How many containers are around it.
+    depth: Depth,
+}
+
+impl Serialize for Part<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let depth = || self.depth.deeper().map_err(S::Error::custom);
+        match self.value.view() {
+            View::Null => serializer.serialize_unit(),
+            View::Bool(bool) => serializer.serialize_bool(bool),
+            View::Number(number) => number.serialize(serializer),
+            View::String(string) => serializer.serialize_str(string),
+            View::Array(_) | View::Object(_) if Peer::of(|| serializer.is_human_readable()) == Peer::Jstrict => {
+                serializer.serialize_newtype_struct(json_text::NAME, &CompactText(self.value))
+            }
+            View::Array(items) => {
+                let depth = depth()?;
+                serializer.collect_seq(items.iter().map(|value| Part { value, depth }))
+            }
+            View::Object(members) => {
+                let depth = depth()?;
+                serializer.collect_map(members.iter().map(|(key, value)| (key, Part { value, depth })))
+            }
+        }
+    }
+}
+
+impl Serialize for Number {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        // A buffer of serde passes the name of a newtype struct on, so the text gets through it to jstrict.
+        let keeps_the_text = || Peer::of(|| serializer.is_human_readable()) == Peer::Jstrict || is_own_error::<S::Error>(S::Error::custom);
+        match PlainInteger::of(self) {
+            // The same text comes back from such an integer, so it doesn't matter who gets it.
+            Some(PlainInteger::U64(integer)) => serializer.serialize_u64(integer),
+            Some(PlainInteger::I64(integer)) => serializer.serialize_i64(integer),
+            // A buffer can't hold 128-bit integers.
+            Some(PlainInteger::U128(_) | PlainInteger::I128(_)) | None if keeps_the_text() => {
+                serializer.serialize_newtype_struct(json_text::NAME, &CheckedText(self.as_str()))
+            }
+            Some(PlainInteger::U128(integer)) => serializer.serialize_u128(integer),
+            Some(PlainInteger::I128(integer)) => serializer.serialize_i128(integer),
+            None => {
+                let float = self.to_f64().ok_or_else(|| S::Error::custom(NoPlainNumber(self)))?;
+                serializer.serialize_f64(float)
+            }
+        }
+    }
+}
+
+impl Serialize for NumberBuf {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        (**self).serialize(serializer)
+    }
+}
+
+impl Serialize for Str {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self)
+    }
+}
+
+/// Implements `Serialize` for a type by borrowing it as a [`ValueRef`].
+macro_rules! serialize_by_reference {
+    ($($name:ty)*) => {$(
+        impl Serialize for $name {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                ValueRef::from(self).serialize(serializer)
+            }
+        }
+    )*};
+}
+
+serialize_by_reference!(Value Document Array Object);
+
+/// Implements `Serialize` for a borrowed array or object by turning it into a [`ValueRef`].
+macro_rules! serialize_references {
+    ($($name:ident)*) => {$(
+        impl Serialize for $name<'_> {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                ValueRef::from(*self).serialize(serializer)
+            }
+        }
+    )*};
+}
+
+serialize_references!(ArrayRef ObjectRef);

@@ -1,0 +1,11 @@
+error[E0597]: `text` does not live long enough
+ --> borrows/raw_value_outlives_its_text.rs:6:25
+  |
+4 |     let raw = {
+  |         --- borrow later stored here
+5 |         let text = String::from("[1]");
+  |             ---- binding `text` declared here
+6 |         RawValue::parse(&text).unwrap()
+  |                         ^^^^^ borrowed value does not live long enough
+7 |     };
+  |     - `text` dropped here while still borrowed

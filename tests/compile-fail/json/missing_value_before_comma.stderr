@@ -1,0 +1,11 @@
+error: no rules expected `,`
+ --> json/missing_value_before_comma.rs:2:34
+  |
+2 |     let _ = jstrict::json!({"a": , "b": 2});
+  |                                  ^ no rules expected this token in macro call
+  |
+note: while trying to match `@`
+ --> $WORKSPACE/src/json.rs
+  |
+  |     (@members $object:ident) => {};
+  |      ^

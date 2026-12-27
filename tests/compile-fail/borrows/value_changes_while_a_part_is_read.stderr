@@ -1,0 +1,9 @@
+error[E0506]: cannot assign to `value` because it is borrowed
+ --> borrows/value_changes_while_a_part_is_read.rs:6:5
+  |
+5 |     let first = value.as_array().unwrap().first();
+  |                 ----- `value` is borrowed here
+6 |     value = Value::Null;
+  |     ^^^^^ `value` is assigned to here but it was already borrowed
+7 |     assert!(first.is_some());
+  |             ----- borrow later used here

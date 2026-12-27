@@ -1,0 +1,11 @@
+error: unexpected end of macro invocation
+ --> json/missing_value.rs:2:41
+  |
+2 |     let _ = jstrict::json!({"a": 1, "b":});
+  |                                         ^ missing tokens in macro arguments
+  |
+note: while trying to match meta-variable `$value:tt`
+ --> $WORKSPACE/src/json.rs
+  |
+  |     (@wrong_key [$first:tt] $key:tt : $value:tt $($rest:tt)*) => {};
+  |                                       ^^^^^^^^^

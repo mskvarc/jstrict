@@ -1,0 +1,9 @@
+error: no rules expected `"b"`
+ --> json/missing_comma_in_object.rs:2:36
+  |
+2 |     let _ = jstrict::json!({"a": 1 "b": 2});
+  |                                   -^^^ no rules expected this token in macro call
+  |                                   |
+  |                                   help: missing comma here
+  |
+  = note: while trying to match sequence start

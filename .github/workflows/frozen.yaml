@@ -1,0 +1,79 @@
+name: frozen
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: frozen-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# A Dependabot pull request runs the quick check in check.yaml instead.
+jobs:
+  frozen:
+    name: the frozen tests of the last release are unchanged
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # With the tags, and with the history that says which of them this commit comes after.
+          fetch-depth: 0
+      # tests/frozen/ is the behaviour that 1.x keeps. Lines may come in there, and none may change or go
+      # before the next major version. The imports of a file do not count, because a new test can need more.
+      # A test that asks for something wrong is corrected in spite of this check, and the pull request says why.
+      - name: Compare tests/frozen with the last release
+        id: compare
+        run: |
+          set -euo pipefail
+          if [[ "$(git rev-parse --is-shallow-repository)" != false ]]; then
+            echo "::error::the history is cut off, so the last release is not known"
+            exit 1
+          fi
+
+          tag="$(git tag --list 'v[0-9]*' --merged HEAD --sort=-version:refname | grep --invert-match -e - | head -n 1 || true)"
+          if [[ -z "${tag}" ]]; then
+            echo "there is no release yet, so nothing is frozen"
+            exit 0
+          fi
+
+          major() { sed -n 's/^version = "\([0-9]*\)\..*/\1/p' | head -n 1; }
+          if [[ "$(major < Cargo.toml)" != "$(git show "${tag}:Cargo.toml" | major)" ]]; then
+            echo "this is another major version than ${tag}, so it may change what that one kept"
+            exit 0
+          fi
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+
+          without_imports() { awk '/^use / { import = 1 } !import { print } /;$/ { import = 0 }'; }
+          status=0
+          while IFS= read -r file; do
+            if [[ ! -f "${file}" ]]; then
+              echo "::error::${file} is in ${tag} and is gone now"
+              status=1
+              continue
+            fi
+            lost="$(diff --minimal <(git show "${tag}:${file}" | without_imports) <(without_imports < "${file}") | grep '^<' || true)"
+            if [[ -n "${lost}" ]]; then
+              echo "::error file=${file}::these lines of ${tag} were changed or removed, which only a new major version may do"
+              echo "${lost}"
+              status=1
+            fi
+          done < <(git ls-tree -r --name-only "${tag}" -- tests/frozen)
+          exit "${status}"
+
+      - name: Install pinned toolchain
+        if: steps.compare.outputs.tag
+        run: rustup toolchain install --profile minimal
+      # A line that came in can switch a test off, which no comparison sees.
+      - name: Run the frozen tests as the last release had them
+        if: steps.compare.outputs.tag
+        env:
+          TAG: ${{ steps.compare.outputs.tag }}
+        run: |
+          git restore --source "${TAG}" -- tests/frozen
+          cargo test --all-features --locked --test frozen

@@ -1,0 +1,14 @@
+error[E0382]: use of moved value: `name`
+ --> json/moved_variable.rs:4:10
+  |
+2 |     let name = "roof".to_owned();
+  |         ---- move occurs because `name` has type `std::string::String`, which does not implement the `Copy` trait
+3 |     let _ = jstrict::json!({"name": name});
+  |                                     ---- value moved here
+4 |     drop(name);
+  |          ^^^^ value used here after move
+  |
+help: consider borrowing `name`
+  |
+3 |     let _ = jstrict::json!({"name": &name});
+  |                                     +

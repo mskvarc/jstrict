@@ -1,0 +1,28 @@
+error[E0277]: the trait bound `&jstrict::Number: From<&str>` is not satisfied
+ --> promises/number_from_any_text.rs:4:28
+  |
+4 |     let _: &Number = "1.x".into();
+  |                            ^^^^ the trait `From<&str>` is not implemented for `&jstrict::Number`
+  |
+  = note: required for `&str` to implement `Into<&jstrict::Number>`
+
+error[E0277]: the trait bound `NumberBuf: From<&str>` is not satisfied
+ --> promises/number_from_any_text.rs:5:30
+  |
+5 |     let _: NumberBuf = "1.x".into();
+  |                              ^^^^ the trait `From<&str>` is not implemented for `NumberBuf`
+  |
+  = help: `NumberBuf` implements trait `From<T>`:
+            From<i128>
+            From<i16>
+            From<i32>
+            From<i64>
+            From<i8>
+            From<isize>
+            From<u128>
+            From<u16>
+            From<u32>
+            From<u64>
+            From<u8>
+            From<usize>
+  = note: required for `&str` to implement `Into<NumberBuf>`

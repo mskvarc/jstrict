@@ -1,0 +1,11 @@
+error: unexpected end of macro invocation
+ --> json/key_without_member.rs:2:40
+  |
+2 |     let _ = jstrict::json!({"a": 1, "b"});
+  |                                        ^ missing tokens in macro arguments
+  |
+note: while trying to match `:`
+ --> $WORKSPACE/src/json.rs
+  |
+  |     (@wrong_key [$first:tt] $key:tt : $value:tt $($rest:tt)*) => {};
+  |                                     ^
