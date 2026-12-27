@@ -43,6 +43,9 @@ pub(super) fn show_plain_integer<'de, V: Visitor<'de>>(integer: PlainInteger, vi
 
 /// Shows `number` to the visitor of an integer type. The visitor itself checks whether the integer is in its range.
 pub(super) fn show_as_integer<'de, V: Visitor<'de>>(number: &Number, visitor: V) -> Result<V::Value, Error> {
+    if let Some(integer) = PlainInteger::of_short(number) {
+        return show_plain_integer(integer, visitor);
+    }
     let small = number.to_u64().map(PlainInteger::U64).or_else(|| number.to_i64().map(PlainInteger::I64));
     let integer = small
         .or_else(|| number.to_u128().map(PlainInteger::U128))

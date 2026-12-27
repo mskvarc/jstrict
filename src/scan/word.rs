@@ -29,21 +29,8 @@ pub(super) fn marks_from_the_first(bytes: [u8; 8]) -> u64 {
     (quote_or_control | solidus) & !word & HIGH
 }
 
-/// Returns the number of digits that `bytes` starts with.
-///
-/// The memory safety of the parser depends on this being right, because the parser steps over that many bytes without a
-/// check.
-#[inline]
-pub(crate) fn digits(bytes: [u8; 8]) -> usize {
-    // This turns a digit into 0 to 9, and every other byte into 10 or more. The highest bit of each byte is left out of
-    // the sums, so they stay below 0x100 and nothing carries from one byte into the next.
-    let word = u64::from_le_bytes(bytes) ^ (LOW * 0x30);
-    let others = word | ((word & !HIGH) + LOW * 0x76);
-    first(others & HIGH)
-}
-
 /// Returns the position of the first byte whose highest bit is set in `marks`, or 8 if there isn't one.
 #[inline]
-fn first(marks: u64) -> usize {
+pub(super) fn first(marks: u64) -> usize {
     marks.trailing_zeros() as usize / 8
 }

@@ -7,7 +7,9 @@ use crate::number::{
     NonFinite,
     Number,
     NumberBuf,
+    decimal::{Decimal, Digits},
     float_text,
+    nearest::Binary,
     normal::{Normal, Sign, is_same_value},
 };
 use alloc::string::{String, ToString};
@@ -119,7 +121,26 @@ impl Number {
 }
 
 /// The float nearest to `number`, which is infinite if the number is past the range of the type.
-fn nearest<F: FromStr>(number: &Number) -> Option<F> {
+#[inline]
+fn nearest<F: Binary + FromStr + PartialEq>(number: &Number) -> Option<F> {
+    match Decimal::of_short(number) {
+        Some(decimal) => Some(decimal.nearest()),
+        None => nearest_to_any(number),
+    }
+}
+
+/// The float nearest to a `number` of any length.
+///
+/// The number is between two decimals of 19 digits. If both have the same nearest float, that's the one. The standard
+/// library decides the rest.
+#[inline(never)]
+fn nearest_to_any<F: Binary + FromStr + PartialEq>(number: &Number) -> Option<F> {
+    if let Some((decimal, digits)) = Decimal::of_any(number) {
+        let float: F = decimal.nearest();
+        if digits == Digits::All || float == decimal.next().nearest() {
+            return Some(float);
+        }
+    }
     let text = number.as_str();
     if text.len() <= LONGEST_AS_WRITTEN {
         text.parse().ok()

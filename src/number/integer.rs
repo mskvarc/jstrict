@@ -6,6 +6,7 @@
 use crate::number::{
     Number,
     NumberBuf,
+    decimal::Spelling,
     normal::{Normal, Sign},
 };
 use itoa::Buffer;
@@ -24,7 +25,21 @@ impl Number {
     /// ```
     #[must_use]
     pub fn to_i64(&self) -> Option<i64> {
-        self.as_str().parse().ok().or_else(|| self.to_i128()?.try_into().ok())
+        match Spelling::of(self) {
+            Spelling::Integer(integer) => Some(integer),
+            Spelling::Fraction => None,
+            Spelling::Other => self.as_str().parse().ok().or_else(|| self.to_i128()?.try_into().ok()),
+        }
+    }
+
+    /// Returns the number if it's written with up to 16 digits and nothing else but a sign. `-0` is 0.
+    #[cfg(feature = "serde")]
+    #[inline]
+    pub(crate) fn to_short_integer(&self) -> Option<i64> {
+        match Spelling::of(self) {
+            Spelling::Integer(integer) => Some(integer),
+            Spelling::Fraction | Spelling::Other => None,
+        }
     }
 
     /// Returns the number as a `u64`, or `None` if it has a fraction or is out of range.
@@ -40,7 +55,11 @@ impl Number {
     /// ```
     #[must_use]
     pub fn to_u64(&self) -> Option<u64> {
-        self.as_str().parse().ok().or_else(|| self.to_u128()?.try_into().ok())
+        match Spelling::of(self) {
+            Spelling::Integer(integer) => integer.try_into().ok(),
+            Spelling::Fraction => None,
+            Spelling::Other => self.as_str().parse().ok().or_else(|| self.to_u128()?.try_into().ok()),
+        }
     }
 
     /// Returns the number as an `i128`, or `None` if it has a fraction or is out of range.

@@ -1,6 +1,6 @@
 //! Finds the byte that ends a string or a run of digits, many bytes at a time.
 //!
-//! `word` looks at eight bytes as one number, on every target. Everything longer is a kernel for the vectors of the
+//! `word` looks at eight bytes as one number, on every target, and `digits` turns eight digits into an integer that way. Everything longer is a kernel for the vectors of the
 //! target. `aarch64` has NEON. `x86_64` has SSE2, and a CPU can have more, so there are kernels for several of them.
 //! Every other build uses the ones in `portable`, which take a block as words. That includes a big-endian `aarch64` and
 //! a target whose vectors are turned off, and `--cfg jstrict_scalar` chooses them everywhere.
@@ -37,6 +37,7 @@ macro_rules! cfg_if {
     };
 }
 
+pub(crate) mod digits;
 pub(crate) mod level;
 mod skip;
 pub(crate) mod stops;
@@ -46,8 +47,9 @@ mod tests;
 mod word;
 
 pub(crate) use crate::scan::{
+    digits::digits,
     skip::{end_of_container, end_of_string},
-    word::{digits, stop},
+    word::stop,
 };
 
 cfg_if! {

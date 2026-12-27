@@ -29,12 +29,22 @@ impl PlainInteger {
         }
     }
 
+    /// Returns the integer if `number` is written with up to 16 digits and nothing else but a sign. `-0` is 0.
+    #[inline]
+    pub(super) fn of_short(number: &Number) -> Option<PlainInteger> {
+        let integer = number.to_short_integer()?;
+        Some(u64::try_from(integer).map_or(PlainInteger::I64(integer), PlainInteger::U64))
+    }
+
     /// Returns the integer, or `None` if `number` has a fraction or an exponent, is `-0`, or needs more than 128 bits.
     pub(super) fn of(number: &Number) -> Option<PlainInteger> {
         let text = number.as_str();
         // No integer type can hold a zero with a sign.
         if text == "-0" {
             return None;
+        }
+        if let Some(short) = PlainInteger::of_short(number) {
+            return Some(short);
         }
         if text.starts_with('-') {
             text.parse().map(PlainInteger::I64).or_else(|_| text.parse().map(PlainInteger::I128)).ok()

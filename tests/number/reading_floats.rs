@@ -154,8 +154,62 @@ fn a_digit_far_behind_decides_a_tie() {
     assert_eq!(nearest(&format!("9007199254740993.{zeros}1")), Some(9_007_199_254_740_994.0));
 }
 
+/// The exponents at which one integer type after the other ends.
+#[test]
+fn an_exponent_of_any_size_is_a_zero_or_past_the_range() {
+    for exponent in ["400", "32768", "2147483647", "2147483648", "9223372036854775807", "9223372036854775808"] {
+        assert_eq!(nearest(&format!("1.5e{exponent}")), None);
+        assert_eq!(nearest(&format!("1.5e-{exponent}")), Some(0.0));
+        assert_eq!(nearest(&format!("0.{}e{exponent}", "0".repeat(30))), Some(0.0));
+    }
+}
+
+/// The digits of a number are taken in groups, so this goes through all their numbers before and after the point, with
+/// digits that are all nines and with others.
+#[test]
+fn every_number_of_digits_is_read_as_the_standard_library_reads_it() {
+    for digits in ["9172836450918273645546372819", "9999999999999999999999999999", "1000000000000000000000000000"] {
+        for whole in 1..=24 {
+            for fraction in 0..=24 {
+                let whole = if whole == 1 { "0" } else { digits.get(..whole - 1).unwrap() };
+                for exponent in ["", "e0", "E+3", "e-9", "e-300", "e290"] {
+                    let point = if fraction == 0 { "" } else { "." };
+                    let text = format!("{whole}{point}{}{exponent}", digits.get(..fraction).unwrap());
+                    for text in [format!("-{text}"), text] {
+                        let floats = (number(&text).to_f64_rounded(), number(&text).to_f32_rounded());
+                        let expected = (text.parse().ok(), text.parse().ok());
+                        assert_eq!(
+                            floats,
+                            (
+                                expected.0.filter(|float: &f64| float.is_finite()),
+                                expected.1.filter(|float: &f32| float.is_finite())
+                            ),
+                            "{text}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 proptest! {
     #![proptest_config(cases())]
+
+    /// Every double from the smallest to the largest, with fewer digits than it needs, with all of them, and with more.
+    #[test]
+    fn a_double_with_any_number_of_digits_is_read_as_the_standard_library_reads_it(bits in any::<u64>(), digits in 0_usize..25) {
+        let double = f64::from_bits(bits);
+        if double.is_finite() {
+            for text in [format!("{double:.digits$e}"), format!("{double:e}")] {
+                // With few digits, a double close to the largest one is rounded up past the range.
+                let expected = text.parse().ok().filter(|double: &f64| double.is_finite());
+                prop_assert_eq!(nearest(&text), expected, "{}", text);
+                let single = text.parse().ok().filter(|single: &f32| single.is_finite());
+                prop_assert_eq!(number(&text).to_f32_rounded(), single, "{}", text);
+            }
+        }
+    }
 
     /// The middle between two doubles is `(2 * mantissa + 1) * 2^shift`, and both follow from it.
     #[test]
