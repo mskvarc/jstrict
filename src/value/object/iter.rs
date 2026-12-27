@@ -237,6 +237,57 @@ impl FusedIterator for ObjectIterMut<'_> {}
 /// usable.
 impl UnwindSafe for ObjectIterMut<'_> {}
 
+/// The iterator of [`Object::values_mut`]: the values, in order, for you to change.
+///
+/// ```
+/// use jstrict::{Object, Value};
+///
+/// let mut readings: Object = [("roof", 21), ("cellar", 14)].into_iter().collect();
+/// if let Some(last) = readings.values_mut().next_back() {
+///     *last = Value::Null;
+/// }
+/// assert_eq!(readings.to_string(), r#"{"roof":21,"cellar":null}"#);
+/// ```
+pub struct ObjectValuesMut<'a> {
+    /// The remaining members.
+    members: ObjectIterMut<'a>,
+}
+
+impl<'a> ObjectValuesMut<'a> {
+    /// The values of `members`.
+    pub(super) fn new(members: ObjectIterMut<'a>) -> ObjectValuesMut<'a> {
+        ObjectValuesMut { members }
+    }
+}
+
+impl fmt::Debug for ObjectValuesMut<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries(self.members.members.as_slice().iter().map(value)).finish()
+    }
+}
+
+impl<'a> Iterator for ObjectValuesMut<'a> {
+    type Item = &'a mut Value;
+
+    fn next(&mut self) -> Option<&'a mut Value> {
+        self.members.next().map(|(_, value)| value)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.members.size_hint()
+    }
+}
+
+impl<'a> DoubleEndedIterator for ObjectValuesMut<'a> {
+    fn next_back(&mut self) -> Option<&'a mut Value> {
+        self.members.next_back().map(|(_, value)| value)
+    }
+}
+
+impl ExactSizeIterator for ObjectValuesMut<'_> {}
+
+impl FusedIterator for ObjectValuesMut<'_> {}
+
 /// An iterator that moves the members out of an [`Object`] as key and value pairs, in order.
 ///
 /// ```

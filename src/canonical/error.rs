@@ -186,6 +186,17 @@ impl CanonicalError {
     }
 }
 
+impl CanonicalError {
+    /// Writes the message of [`redacted`](CanonicalError::redacted).
+    pub(crate) fn write_redacted(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match &self.details.detail {
+            Detail::DuplicateKey { .. } => "duplicate key",
+            Detail::NumberOutOfRange { .. } => "a number is out of the range of a double",
+        })?;
+        write_location(f, self.location(), self.first_key_location())
+    }
+}
+
 impl fmt::Display for CanonicalError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.details.detail {

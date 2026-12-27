@@ -244,9 +244,15 @@ impl ParseError {
     }
 }
 
-impl fmt::Display for ParseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.details.detail, f)?;
+impl ParseError {
+    /// Writes the message of [`redacted`](ParseError::redacted).
+    pub(crate) fn write_redacted(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.details.detail.write_redacted(f)?;
+        self.write_locations(f)
+    }
+
+    /// Ends a message with the locations that the error has. `{:#}` writes none of them.
+    fn write_locations(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write_location(f, Some(self.location()), self.first_key_location())?;
         if let Detail::UnexpectedEnd {
             container: Some((container, start)),
@@ -257,6 +263,13 @@ impl fmt::Display for ParseError {
             write!(f, ", in {container} that starts at {start}", container = container.kind().with_article())?;
         }
         Ok(())
+    }
+}
+
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.details.detail, f)?;
+        self.write_locations(f)
     }
 }
 

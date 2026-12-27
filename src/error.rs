@@ -4,6 +4,12 @@
 //! does several things. The functions that go through serde return it too.
 
 #[cfg(feature = "serde")]
+mod type_message;
+
+#[cfg(feature = "serde")]
+pub(crate) use crate::error::type_message::{RedactedMessage, TypeMessage};
+
+#[cfg(feature = "serde")]
 use crate::message::write_location;
 use crate::{
     canonical::error::CanonicalError,
@@ -121,7 +127,7 @@ enum Held {
     #[cfg(feature = "serde")]
     Serde {
         /// What serde or the type says.
-        message: Box<str>,
+        message: TypeMessage,
         /// The location of the value it's about, if that is part of a document.
         location: Option<Location>,
     },
@@ -166,7 +172,7 @@ pub enum ErrorKind {
 impl Error {
     /// An error with this message and no location yet.
     #[cfg(feature = "serde")]
-    pub(crate) fn from_serde(message: Box<str>) -> Error {
+    pub(crate) fn from_serde(message: TypeMessage) -> Error {
         Error::holding(Held::Serde { message, location: None })
     }
 
@@ -183,8 +189,8 @@ impl Error {
         {
             *location = locate();
             let end = location.map(|location| format!(" at {location}"));
-            if let Some(without) = end.and_then(|end| message.strip_suffix(&*end)) {
-                *message = without.into();
+            if let Some(without) = end.and_then(|end| message.text.strip_suffix(&*end)) {
+                message.text = without.into();
             }
         }
         self
@@ -362,6 +368,28 @@ impl From<Infallible> for Error {
     }
 }
 
+impl Error {
+    /// Writes the message of [`redacted`](Error::redacted).
+    pub(crate) fn write_redacted(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &*self.held {
+            Held::Parse(error) => error.write_redacted(f),
+            Held::Shape(error) => error.write_redacted(f),
+            Held::Canonical(error) => error.write_redacted(f),
+            // Neither of them shows anything of the text or the float.
+            Held::InvalidNumber(_) | Held::NonFinite(_) => fmt::Display::fmt(self, f),
+            #[cfg(feature = "serde")]
+            Held::Serde { message, location } => {
+                f.write_str(match &message.redacted {
+                    RedactedMessage::Same => &message.text,
+                    RedactedMessage::Other(redacted) => redacted,
+                    RedactedMessage::Unknown => "a value that a type of the program does not accept",
+                })?;
+                write_location(f, *location, None)
+            }
+        }
+    }
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &*self.held {
@@ -372,7 +400,7 @@ impl fmt::Display for Error {
             Held::NonFinite(error) => fmt::Display::fmt(error, f),
             #[cfg(feature = "serde")]
             Held::Serde { message, location } => {
-                f.write_str(message)?;
+                f.write_str(&message.text)?;
                 write_location(f, *location, None)
             }
         }

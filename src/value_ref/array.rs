@@ -8,8 +8,8 @@ use crate::{
 
 /// A reference to a JSON array, either in a [`Document`](crate::Document) or to an [`Array`].
 ///
-/// You can't index it, because a document has to walk from the first item to find another one. `iter().nth(index)` does
-/// that walk. For the same reason, the iterator only goes forward.
+/// You can't index it with `[]`, because a document has to walk from the first item to find another one.
+/// [`get`](ArrayRef::get) does that walk. For the same reason, the iterator only goes forward.
 ///
 /// `Display`, `==` and `Hash` work as for [`ValueRef`], which it converts into with `From`. You can also compare it
 /// with an [`Array`].
@@ -86,6 +86,64 @@ impl<'a> ArrayRef<'a> {
         }
     }
 
+    /// Returns the item at `index`, counted from 0, or `None` if there are too few.
+    ///
+    /// In an array of a document, this takes a step for each item before it. To read all of them, use
+    /// [`iter`](ArrayRef::iter) and not a loop over the indexes, which would take the square of that.
+    ///
+    /// ```
+    /// use jstrict::Document;
+    ///
+    /// let doc = Document::parse(r#"{"position": [16.4, 48.2]}"#)?;
+    /// let position = doc.get_required("position")?.as_array();
+    /// let latitude = position.and_then(|position| position.get(1));
+    /// assert_eq!(latitude.and_then(|value| value.source()), Some("48.2"));
+    /// # Ok::<(), jstrict::Error>(())
+    /// ```
+    #[doc(alias = "nth")]
+    #[must_use]
+    pub fn get(self, index: usize) -> Option<ValueRef<'a>> {
+        self.iter().nth(index)
+    }
+
+    /// Returns the first item, or `None` if there isn't one.
+    ///
+    /// ```
+    /// use jstrict::Document;
+    ///
+    /// let doc = Document::parse(r#"["https://example.org", {"term": "id"}]"#)?;
+    /// let first = doc.root().as_array().and_then(|contexts| contexts.first());
+    /// assert_eq!(
+    ///     first.and_then(|first| first.as_str()),
+    ///     Some("https://example.org")
+    /// );
+    /// # Ok::<(), jstrict::ParseError>(())
+    /// ```
+    #[must_use]
+    pub fn first(self) -> Option<ValueRef<'a>> {
+        self.iter().next()
+    }
+
+    /// Returns the last item, or `None` if there isn't one.
+    ///
+    /// In an array of a document, this takes a step for each item, as [`get`](ArrayRef::get) does.
+    ///
+    /// ```
+    /// use jstrict::Document;
+    ///
+    /// let doc = Document::parse("[[0, 0], [1, 0], [0, 0]]")?;
+    /// let is_closed = doc
+    ///     .root()
+    ///     .as_array()
+    ///     .is_some_and(|ring| ring.first() == ring.last());
+    /// assert!(is_closed);
+    /// # Ok::<(), jstrict::ParseError>(())
+    /// ```
+    #[must_use]
+    pub fn last(self) -> Option<ValueRef<'a>> {
+        self.get(self.len().checked_sub(1)?)
+    }
+
     /// Iterates over the items, in order.
     ///
     /// ```
@@ -98,7 +156,6 @@ impl<'a> ArrayRef<'a> {
     /// }
     /// # Ok::<(), jstrict::ParseError>(())
     /// ```
-    #[doc(alias = "get")]
     #[inline]
     #[must_use]
     pub fn iter(self) -> ArrayRefIter<'a> {

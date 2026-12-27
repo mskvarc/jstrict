@@ -4,6 +4,6 @@
 //! return it from a function.
 
 pub use crate::{
-    value::{ArrayIntoIter, ObjectGetAll, ObjectIntoIter, ObjectIter, ObjectIterMut, ObjectKeys, ObjectValues},
+    value::{ArrayIntoIter, ObjectGetAll, ObjectIntoIter, ObjectIter, ObjectIterMut, ObjectKeys, ObjectValues, ObjectValuesMut},
     value_ref::{ArrayRefIter, ObjectRefDuplicates, ObjectRefGetAll, ObjectRefIter, ObjectRefKeys, ObjectRefMembers, ObjectRefValues, ValueRefWalk},
 };

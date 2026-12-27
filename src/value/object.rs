@@ -8,7 +8,7 @@ mod iter;
 mod lookup;
 mod members;
 
-pub use crate::value::object::iter::{ObjectGetAll, ObjectIntoIter, ObjectIter, ObjectIterMut, ObjectKeys, ObjectValues};
+pub use crate::value::object::iter::{ObjectGetAll, ObjectIntoIter, ObjectIter, ObjectIterMut, ObjectKeys, ObjectValues, ObjectValuesMut};
 pub(crate) use crate::value::object::{iter::ObjectMembers, members::Matches};
 
 use crate::{
@@ -200,6 +200,24 @@ impl Object {
     #[inline]
     pub(crate) fn members(&self) -> ObjectMembers<'_> {
         ObjectMembers::new(self.members.as_slice())
+    }
+
+    /// Iterates over the values, in order, and lets you change them.
+    ///
+    /// ```
+    /// use jstrict::{Array, json};
+    ///
+    /// let mut tags = json!({"color": "red", "size": ["s", "m"]});
+    /// if let Some(tags) = tags.as_object_mut() {
+    ///     for tag in tags.values_mut().filter(|tag| tag.as_array().is_none()) {
+    ///         *tag = Array::from([tag.take()]).into();
+    ///     }
+    /// }
+    /// assert_eq!(tags, json!({"color": ["red"], "size": ["s", "m"]}));
+    /// ```
+    #[must_use]
+    pub fn values_mut(&mut self) -> ObjectValuesMut<'_> {
+        ObjectValuesMut::new(self.iter_mut())
     }
 
     /// The object with the members of `list`, in order. Fails if the allocation of its index does.

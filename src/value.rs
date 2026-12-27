@@ -2,8 +2,8 @@
 //!
 //! [`Value`] is one of the six kinds of JSON. Its parts are [`Str`], [`NumberBuf`], [`Array`] and [`Object`], and each
 //! keeps its storage to itself. `conversion` makes values from Rust types, and `builder` from their parts in the order
-//! of a text. `lookup` finds members in a value that has to be an object, and `nesting` copies and drops values of any
-//! depth.
+//! of a text. `lookup` finds members in a value that has to be an object, and `pointer` follows a JSON Pointer. `sort`
+//! sorts the keys at every depth, and `nesting` copies and drops values of any depth.
 
 mod array;
 mod builder;
@@ -11,11 +11,13 @@ mod conversion;
 mod lookup;
 mod nesting;
 mod object;
+mod pointer;
+mod sort;
 mod str;
 
 pub use crate::value::{
     array::{Array, ArrayIntoIter},
-    object::{Object, ObjectGetAll, ObjectIntoIter, ObjectIter, ObjectIterMut, ObjectKeys, ObjectValues},
+    object::{Object, ObjectGetAll, ObjectIntoIter, ObjectIter, ObjectIterMut, ObjectKeys, ObjectValues, ObjectValuesMut},
     str::Str,
 };
 pub(crate) use crate::value::{

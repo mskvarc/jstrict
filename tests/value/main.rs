@@ -6,6 +6,7 @@ mod array;
 mod hostile;
 mod object;
 mod parts;
+mod patches;
 
 use std::env;
 

@@ -81,6 +81,27 @@ fn write_unexpected(f: &mut fmt::Formatter<'_>, expected: Expected, found: char,
     })
 }
 
+impl Detail {
+    /// Writes the message without anything that stands in the text.
+    pub(super) fn write_redacted(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            // Any other character can stand in a string.
+            Detail::UnexpectedCharacter {
+                expected: Expected::StringCharacter,
+                ..
+            } => f.write_str("found a control character in a string"),
+            Detail::UnexpectedCharacter { expected, .. } => write!(f, "expected {expected}, found another character"),
+            Detail::InvalidUtf8 { .. } => f.write_str("expected UTF-8, found other bytes"),
+            Detail::InvalidEscape { .. } => f.write_str("an escape that JSON does not have"),
+            Detail::LoneSurrogate { .. } => f.write_str("an escape for half of a surrogate pair"),
+            Detail::DuplicateKey { .. } => f.write_str("duplicate key"),
+            Detail::UnexpectedEnd { .. } | Detail::DepthLimit { .. } | Detail::ValueLimit { .. } | Detail::InputTooLarge { .. } | Detail::NoMemory => {
+                fmt::Display::fmt(self, f)
+            }
+        }
+    }
+}
+
 impl fmt::Display for Detail {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

@@ -3,8 +3,8 @@
 //! [`ValueRef`] is a reference to a node of a [`Document`] or to a [`Value`]. `view` takes it apart into the references
 //! of `array` and `object`, whose iterators are in `iter`. `walk` visits everything in a value. A `member` is a key and
 //! a value with their locations. `location` says where a value is in its source, and `lookup` finds members by key.
-//! `conversion` turns a reference into a Rust type or says why it can't, and `read` does the lookup and the conversion
-//! in one step. `to_value` copies what's behind a reference into a value.
+//! `pointer` follows a JSON Pointer. `conversion` turns a reference into a Rust type or says why it can't, and `read`
+//! does the lookup and the conversion in one step. `to_value` copies what's behind a reference into a value.
 
 mod array;
 mod conversion;
@@ -13,6 +13,7 @@ mod location;
 mod lookup;
 mod member;
 mod object;
+mod pointer;
 mod read;
 mod to_value;
 mod view;
@@ -62,6 +63,7 @@ use crate::{
 ///   value like any other. The `read_` methods return a Rust type, where `null` is `None`.
 /// - The `as_` methods return an `Option`, for `let ... else` and for functions that return an `Option` themselves, as
 ///   above.
+/// - [`pointer`](ValueRef::pointer) follows a JSON Pointer such as `/items/0/price`.
 /// - [`view`](ValueRef::view) returns an enum to match on, for code that handles every kind.
 /// - [`walk`](ValueRef::walk) visits the value and everything in it, at any depth, and knows the paths.
 ///

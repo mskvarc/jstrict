@@ -63,6 +63,14 @@ impl<'a> Open<'a> {
         }
     }
 
+    /// The key of the last part, or `None` if the container is an array.
+    fn key(&self) -> Option<&'a str> {
+        match self {
+            Open::Array { .. } => None,
+            Open::Object { last, .. } => Some(last),
+        }
+    }
+
     /// Appends the step to the last part to a JSON Pointer.
     fn write_step(&self, path: &mut String) {
         match self {
@@ -97,8 +105,8 @@ impl<'a> ValueRef<'a> {
     /// Visits this value and then every value inside it, each one once.
     ///
     /// They come in the order of the text, so a container comes before its contents. The walk keeps a list of open
-    /// containers and doesn't recurse, so any depth is safe. It doesn't return keys. For those, look at the
-    /// [members](crate::ObjectRef::members) of an object.
+    /// containers and doesn't recurse, so any depth is safe. The values come without their keys, and
+    /// [`key`](crate::iter::ValueRefWalk::key) returns that of the last one.
     ///
     /// ```
     /// use jstrict::{Document, ValueRef};
@@ -183,7 +191,7 @@ impl Document {
     }
 }
 
-impl ValueRefWalk<'_> {
+impl<'a> ValueRefWalk<'a> {
     /// Returns the path from where the walk started to the value it returned last, as a JSON Pointer (RFC 6901).
     ///
     /// The path is empty for the starting value itself, before the first step and after the last one. Each call builds
@@ -208,6 +216,51 @@ impl ValueRefWalk<'_> {
             open.write_step(&mut path);
         }
         path
+    }
+
+    /// Returns the key of the value that the walk returned last, or `None` if it's an item of an array.
+    ///
+    /// It's also `None` for the starting value itself, before the first step and after the last one. This is the last
+    /// step of the [`path`](ValueRefWalk::path), without building a string for it.
+    ///
+    /// ```
+    /// use jstrict::Document;
+    ///
+    /// let doc = Document::parse(r#"{"unit": "C", "parts": [{"unit": "K"}]}"#)?;
+    /// let mut units = Vec::new();
+    /// let mut walk = doc.walk();
+    /// while let Some(value) = walk.next() {
+    ///     if walk.key() == Some("unit") {
+    ///         units.extend(value.as_str());
+    ///     }
+    /// }
+    /// assert_eq!(units, ["C", "K"]);
+    /// # Ok::<(), jstrict::ParseError>(())
+    /// ```
+    #[must_use]
+    pub fn key(&self) -> Option<&'a str> {
+        self.open.last().and_then(Open::key)
+    }
+
+    /// Returns how many arrays and objects there are around the value that the walk returned last, up to and including
+    /// the starting value.
+    ///
+    /// It's 0 for the starting value itself, before the first step and after the last one.
+    ///
+    /// ```
+    /// use jstrict::json;
+    ///
+    /// let list = json!(["a", ["b", ["c"]]]);
+    /// let mut walk = list.walk();
+    /// let mut deepest = 0;
+    /// while walk.next().is_some() {
+    ///     deepest = deepest.max(walk.depth());
+    /// }
+    /// assert_eq!(deepest, 3);
+    /// ```
+    #[must_use]
+    pub fn depth(&self) -> usize {
+        self.open.len()
     }
 }
 
@@ -254,6 +307,7 @@ mod tests {
             steps.push((walk.path(), value.to_string()));
         }
         assert!(walk.next().is_none() && walk.path().is_empty());
+        assert_eq!((walk.key(), walk.depth()), (None, 0));
         steps
     }
 
@@ -279,6 +333,22 @@ mod tests {
         }
         let inner = document.root().get_required("a").unwrap();
         assert!(steps(inner).iter().map(|(path, _)| &**path).eq(["", "/", "/"]));
+    }
+
+    #[test]
+    fn a_walk_knows_the_key_and_the_depth_of_the_last_value() {
+        let text = r#"{"b":[1,{"":2}],"b":{},"a~/":null}"#;
+        let (document, value) = (Document::parse(text).unwrap(), Value::parse(text).unwrap());
+        for root in [document.root(), ValueRef::from(&value)] {
+            let mut walk = root.walk();
+            assert_eq!((walk.key(), walk.depth()), (None, 0));
+            let mut seen = Vec::new();
+            while walk.next().is_some() {
+                seen.push((walk.key(), walk.depth()));
+            }
+            let expected = [(None, 0), (Some("b"), 1), (None, 2), (None, 2), (Some(""), 3), (Some("b"), 1), (Some("a~/"), 1)];
+            assert_eq!(seen, expected);
+        }
     }
 
     /// The keys and pointers are the ones in RFC 6901 section 5.

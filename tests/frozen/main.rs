@@ -12,9 +12,12 @@ mod limits;
 mod literals;
 mod lookups;
 mod members_and_items;
+mod merge_patches;
 mod numbers;
 mod parsing;
+mod pointers;
 mod raw_values;
+mod redacted_errors;
 #[cfg(feature = "serde")]
 mod through_serde;
 mod writing;

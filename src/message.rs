@@ -29,6 +29,16 @@ impl fmt::Display for ShownKey<'_> {
     }
 }
 
+/// A text of the caller, as a message shows it on its own.
+pub(crate) struct ShownText<'a>(pub(crate) &'a str);
+
+impl fmt::Display for ShownText<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(if start_of(self.0).is_some() { "a text " } else { "" })?;
+        fmt::Display::fmt(&ShownKey(self.0), f)
+    }
+}
+
 /// The text of a number, as a message shows it after the words `the number`.
 pub(crate) struct ShownNumber<'a>(pub(crate) &'a str);
 

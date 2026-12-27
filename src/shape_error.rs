@@ -5,7 +5,7 @@
 use crate::{
     kind::Kind,
     location::Location,
-    message::{LoneNumber, ShownKey, write_debug, write_location},
+    message::{LoneNumber, ShownKey, ShownText, write_debug, write_location},
     number::{Number, NumberBuf},
 };
 use alloc::{borrow::ToOwned, boxed::Box};
@@ -13,7 +13,8 @@ use core::{convert::Infallible, error, fmt};
 
 /// The JSON doesn't have the shape you asked for.
 ///
-/// You get it from the lookups by key, from the `TryFrom` conversions of a [`ValueRef`](crate::ValueRef) or a `&Value`,
+/// You get it from the lookups by key, from [`pointer`](crate::ValueRef::pointer), from the `TryFrom` conversions of a
+/// [`ValueRef`](crate::ValueRef) or a `&Value`,
 /// and from [`read_required`](crate::ValueRef::read_required) and [`read_optional`](crate::ValueRef::read_optional),
 /// which do both. If you have a rule of your own to enforce, create one with [`custom`](ShapeError::custom). It
 /// converts into [`Error`](crate::Error), as a [`ParseError`](crate::ParseError) does.
@@ -84,6 +85,16 @@ enum Detail {
         /// What the caller says about it.
         message: Box<str>,
     },
+    /// The array has no item that this step of a JSON Pointer names.
+    MissingItem {
+        /// The step.
+        step: Box<str>,
+    },
+    /// The text that a caller passed as a JSON Pointer isn't one.
+    InvalidPointer {
+        /// The text.
+        pointer: Box<str>,
+    },
 }
 
 /// What a [`ShapeError`] is about.
@@ -109,6 +120,11 @@ pub enum ShapeErrorKind {
     /// The value breaks a rule of your own, and your code made the error with
     /// [`ShapeError::custom`](crate::ShapeError::custom).
     Custom,
+    /// The array has no item at the index that a JSON Pointer names.
+    MissingItem,
+    /// The text you passed as a JSON Pointer isn't one. It has to be empty or start with a slash, and `~` can only stand
+    /// in `~0` and `~1` (RFC 6901 section 3).
+    InvalidPointer,
 }
 
 impl ShapeError {
@@ -145,6 +161,16 @@ impl ShapeError {
         ShapeError::new(Detail::Custom { message }, location)
     }
 
+    /// The array at `location` has no item that the step `step` of a JSON Pointer names.
+    pub(crate) fn missing_item(step: &str, location: Option<Location>) -> ShapeError {
+        ShapeError::new(Detail::MissingItem { step: step.into() }, location)
+    }
+
+    /// The text `pointer` isn't a JSON Pointer.
+    pub(crate) fn invalid_pointer(pointer: &str) -> ShapeError {
+        ShapeError::new(Detail::InvalidPointer { pointer: pointer.into() }, None)
+    }
+
     /// Returns what the error is about.
     ///
     /// ```
@@ -162,12 +188,15 @@ impl ShapeError {
             Detail::WrongKind { .. } => ShapeErrorKind::WrongKind,
             Detail::UnrepresentableNumber { .. } => ShapeErrorKind::UnrepresentableNumber,
             Detail::Custom { .. } => ShapeErrorKind::Custom,
+            Detail::MissingItem { .. } => ShapeErrorKind::MissingItem,
+            Detail::InvalidPointer { .. } => ShapeErrorKind::InvalidPointer,
         }
     }
 
     /// Returns the location in the source, or `None` if the value isn't part of a [`Document`](crate::Document).
     ///
-    /// For a missing key it's the location of the object, and for a duplicate key that of the second one.
+    /// For a missing key it's the location of the object, for a missing item that of the array, and for a duplicate key
+    /// that of the second one.
     ///
     /// ```
     /// use jstrict::Document;
@@ -200,7 +229,12 @@ impl ShapeError {
     pub fn first_key_location(&self) -> Option<Location> {
         match self.details.detail {
             Detail::DuplicateKey { first, .. } => first,
-            Detail::MissingKey { .. } | Detail::WrongKind { .. } | Detail::UnrepresentableNumber { .. } | Detail::Custom { .. } => None,
+            Detail::MissingKey { .. }
+            | Detail::WrongKind { .. }
+            | Detail::UnrepresentableNumber { .. }
+            | Detail::Custom { .. }
+            | Detail::MissingItem { .. }
+            | Detail::InvalidPointer { .. } => None,
         }
     }
 
@@ -217,7 +251,11 @@ impl ShapeError {
     pub fn key(&self) -> Option<&str> {
         match &self.details.detail {
             Detail::MissingKey { key } | Detail::DuplicateKey { key, .. } => Some(key),
-            Detail::WrongKind { .. } | Detail::UnrepresentableNumber { .. } | Detail::Custom { .. } => None,
+            Detail::WrongKind { .. }
+            | Detail::UnrepresentableNumber { .. }
+            | Detail::Custom { .. }
+            | Detail::MissingItem { .. }
+            | Detail::InvalidPointer { .. } => None,
         }
     }
 
@@ -234,7 +272,12 @@ impl ShapeError {
     pub fn expected(&self) -> Option<Kind> {
         match self.details.detail {
             Detail::WrongKind { expected, .. } => Some(expected),
-            Detail::MissingKey { .. } | Detail::DuplicateKey { .. } | Detail::UnrepresentableNumber { .. } | Detail::Custom { .. } => None,
+            Detail::MissingKey { .. }
+            | Detail::DuplicateKey { .. }
+            | Detail::UnrepresentableNumber { .. }
+            | Detail::Custom { .. }
+            | Detail::MissingItem { .. }
+            | Detail::InvalidPointer { .. } => None,
         }
     }
 
@@ -251,7 +294,12 @@ impl ShapeError {
     pub fn found(&self) -> Option<Kind> {
         match self.details.detail {
             Detail::WrongKind { found, .. } => Some(found),
-            Detail::MissingKey { .. } | Detail::DuplicateKey { .. } | Detail::UnrepresentableNumber { .. } | Detail::Custom { .. } => None,
+            Detail::MissingKey { .. }
+            | Detail::DuplicateKey { .. }
+            | Detail::UnrepresentableNumber { .. }
+            | Detail::Custom { .. }
+            | Detail::MissingItem { .. }
+            | Detail::InvalidPointer { .. } => None,
         }
     }
 
@@ -268,7 +316,34 @@ impl ShapeError {
     pub fn number(&self) -> Option<&Number> {
         match &self.details.detail {
             Detail::UnrepresentableNumber { number, .. } => Some(number),
-            Detail::MissingKey { .. } | Detail::DuplicateKey { .. } | Detail::WrongKind { .. } | Detail::Custom { .. } => None,
+            Detail::MissingKey { .. }
+            | Detail::DuplicateKey { .. }
+            | Detail::WrongKind { .. }
+            | Detail::Custom { .. }
+            | Detail::MissingItem { .. }
+            | Detail::InvalidPointer { .. } => None,
+        }
+    }
+
+    /// Returns the step of a JSON Pointer that names no item of the array, as it stands in the pointer.
+    ///
+    /// ```
+    /// use jstrict::json;
+    ///
+    /// if let Err(error) = json!({"tags": ["new"]}).pointer("/tags/1") {
+    ///     assert_eq!(error.step(), Some("1"));
+    /// }
+    /// ```
+    #[must_use]
+    pub fn step(&self) -> Option<&str> {
+        match &self.details.detail {
+            Detail::MissingItem { step } => Some(step),
+            Detail::MissingKey { .. }
+            | Detail::DuplicateKey { .. }
+            | Detail::WrongKind { .. }
+            | Detail::UnrepresentableNumber { .. }
+            | Detail::Custom { .. }
+            | Detail::InvalidPointer { .. } => None,
         }
     }
 }
@@ -278,6 +353,23 @@ impl ShapeError {
 impl From<Infallible> for ShapeError {
     fn from(never: Infallible) -> ShapeError {
         match never {}
+    }
+}
+
+impl ShapeError {
+    /// Writes the message of [`redacted`](ShapeError::redacted).
+    ///
+    /// A missing key is a word of the caller and not of the JSON, so it stays, and so do the steps of a JSON Pointer.
+    pub(crate) fn write_redacted(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.details.detail {
+            Detail::DuplicateKey { .. } => f.write_str("duplicate key")?,
+            Detail::UnrepresentableNumber { target, .. } => write!(f, "expected a number that fits {target}, found another number")?,
+            Detail::Custom { .. } => f.write_str("a value that the program does not accept")?,
+            Detail::MissingKey { .. } | Detail::WrongKind { .. } | Detail::MissingItem { .. } | Detail::InvalidPointer { .. } => {
+                return fmt::Display::fmt(self, f);
+            }
+        }
+        write_location(f, self.location(), self.first_key_location())
     }
 }
 
@@ -297,6 +389,18 @@ impl fmt::Display for ShapeError {
                 write!(f, "expected a number that fits {target}, found {}", LoneNumber(number.as_str()))?;
             }
             Detail::Custom { message } => f.write_str(message)?,
+            Detail::MissingItem { step } if self.details.location.is_some() && !f.alternate() => {
+                write!(f, "missing item {} in the array", ShownKey(step))?;
+            }
+            Detail::MissingItem { step } => write!(f, "missing item {}", ShownKey(step))?,
+            Detail::InvalidPointer { pointer } => {
+                let needs = if pointer.starts_with('/') {
+                    "a 0 or a 1 behind each ~"
+                } else {
+                    "a slash in front"
+                };
+                write!(f, "a JSON Pointer needs {needs}, and this one is {}", ShownText(pointer))?;
+            }
         }
         write_location(f, self.location(), self.first_key_location())
     }

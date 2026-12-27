@@ -169,11 +169,13 @@ mod json;
 mod kind;
 mod location;
 mod memory;
+mod merge_patch;
 mod message;
 mod number;
 mod parse;
 mod pointer;
 mod raw_value;
+mod redacted;
 mod same_text;
 mod scan;
 #[cfg(feature = "serde")]
@@ -209,6 +211,7 @@ pub use crate::{
     number::{InvalidNumber, NonFinite, Number, NumberBuf},
     parse::{ParseError, ParseErrorKind, ParseOptions},
     raw_value::RawValue,
+    redacted::Redacted,
     shape_error::{ShapeError, ShapeErrorKind},
     span::Span,
     value::{Array, Object, Str, Value},

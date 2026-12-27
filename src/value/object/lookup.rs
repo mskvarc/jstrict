@@ -182,4 +182,19 @@ impl Object {
     pub(crate) fn first_position(&self, key: &str) -> Option<usize> {
         self.members.first(key)
     }
+
+    /// The index of the last member with the key.
+    pub(crate) fn last_position(&self, key: &str) -> Option<usize> {
+        self.members.last(key)
+    }
+
+    /// The index of the next member with the same key as the one at `after`.
+    pub(crate) fn following_position(&self, after: usize) -> Option<usize> {
+        self.members.following(after)
+    }
+
+    /// The value of the member at `position`.
+    pub(crate) fn value_at_mut(&mut self, position: usize) -> Option<&mut Value> {
+        self.members.as_mut_slice().get_mut(position).map(|(_, value)| value)
+    }
 }
