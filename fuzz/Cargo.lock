@@ -296,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "jstrict"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "foldhash",
  "hashbrown 0.17.2",
@@ -310,7 +310,7 @@ dependencies = [
 name = "jstrict-fuzz"
 version = "0.0.0"
 dependencies = [
- "jstrict 1.0.0",
+ "jstrict 1.1.0",
  "jstrict-oracles",
  "libfuzzer-sys",
  "serde",
@@ -322,7 +322,7 @@ name = "jstrict-oracles"
 version = "0.0.0"
 dependencies = [
  "jstrict 0.16.2",
- "jstrict 1.0.0",
+ "jstrict 1.1.0",
  "num-bigint",
  "serde",
  "serde_json",

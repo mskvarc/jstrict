@@ -634,7 +634,7 @@ dependencies = [
 
 [[package]]
 name = "jstrict"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "ciborium",
  "foldhash",
@@ -664,7 +664,7 @@ version = "0.0.0"
 dependencies = [
  "criterion",
  "jstrict 0.16.2",
- "jstrict 1.0.0",
+ "jstrict 1.1.0",
  "serde_json",
  "simd-json",
  "sonic-rs",
@@ -674,7 +674,7 @@ dependencies = [
 name = "jstrict-compile-fail"
 version = "0.0.0"
 dependencies = [
- "jstrict 1.0.0",
+ "jstrict 1.1.0",
  "trybuild",
 ]
 
@@ -683,7 +683,7 @@ name = "jstrict-example-axum"
 version = "0.0.0"
 dependencies = [
  "axum",
- "jstrict 1.0.0",
+ "jstrict 1.1.0",
  "serde",
  "tokio",
  "tower",
@@ -694,7 +694,7 @@ name = "jstrict-oracles"
 version = "0.0.0"
 dependencies = [
  "jstrict 0.16.2",
- "jstrict 1.0.0",
+ "jstrict 1.1.0",
  "num-bigint",
  "serde",
  "serde_json",
@@ -708,7 +708,7 @@ dependencies = [
 name = "jstrict-serde-json"
 version = "0.0.0"
 dependencies = [
- "jstrict 1.0.0",
+ "jstrict 1.1.0",
  "serde",
  "serde_json",
  "toml",
