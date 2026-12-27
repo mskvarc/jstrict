@@ -73,10 +73,17 @@ pub(crate) fn list<T>(count: usize) -> Result<Vec<T>, NoMemory> {
 /// Adds `part` to `list`. Fails if the list has to grow and there's no memory for it.
 #[inline]
 pub(crate) fn push<T>(list: &mut Vec<T>, part: T) -> Result<(), NoMemory> {
+    make_room(list)?;
+    list.push(part);
+    Ok(())
+}
+
+/// Makes sure that there's space for one more part in `list`. Fails if it has to grow and there's no memory for it.
+#[inline]
+pub(crate) fn make_room<T>(list: &mut Vec<T>) -> Result<(), NoMemory> {
     if list.len() == list.capacity() {
         grow(list)?;
     }
-    list.push(part);
     Ok(())
 }
 

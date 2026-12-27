@@ -58,9 +58,74 @@ impl Padded {
     }
 }
 
+/// A text and a copy of it that the parser can read, for somebody who moves between two uses of the parser.
+///
+/// The text and the copy have the same bytes, and nothing changes either of them. The memory safety of the parser depends
+/// on that.
+#[derive(Debug)]
+pub(super) struct CopiedText<'a> {
+    /// The text.
+    text: &'a str,
+    /// The copy.
+    copy: Copied,
+}
+
+/// The copy of a text, with [`PADDING`] zero bytes after it.
+#[derive(Debug)]
+enum Copied {
+    /// One that needs no allocation, so it's cheap to make.
+    Short([u8; LONGEST_SHORT + PADDING]),
+    /// One in a buffer of its own.
+    Long(Padded),
+}
+
+/// The length of the longest text whose copy needs no allocation.
+const LONGEST_SHORT: usize = 96;
+
+impl<'a> CopiedText<'a> {
+    /// Copies `text`. Fails if there's no memory for it.
+    #[inline]
+    pub(super) fn new(text: &'a str) -> Result<CopiedText<'a>, NoMemory> {
+        let mut bytes = [0; LONGEST_SHORT + PADDING];
+        let copy = match PaddedText::copy_to(&mut bytes, text) {
+            Some(_) => Copied::Short(bytes),
+            None => Copied::Long(Padded::copy(text)?),
+        };
+        Ok(CopiedText { text, copy })
+    }
+
+    /// Returns the text itself and not the copy.
+    #[inline]
+    pub(super) fn text(&self) -> &'a str {
+        self.text
+    }
+
+    /// Lends the parser the copy.
+    #[inline]
+    pub(super) fn lend(&self) -> PaddedText<'_> {
+        PaddedText {
+            text: self.text,
+            bytes: match &self.copy {
+                Copied::Short(bytes) => bytes,
+                Copied::Long(padded) => padded.buffer.as_bytes(),
+            },
+        }
+    }
+}
+
+impl Default for CopiedText<'_> {
+    /// The copy of an empty text.
+    fn default() -> Self {
+        CopiedText {
+            text: "",
+            copy: Copied::Short([0; LONGEST_SHORT + PADDING]),
+        }
+    }
+}
+
 /// A text with at least [`PADDING`] zero bytes after it, in a buffer that nothing changes in the meantime.
 ///
-/// Only this file creates one, from a [`Padded`] or in a buffer that the caller lends to
+/// Only this file creates one, from a [`Padded`] or a [`CopiedText`], or in a buffer that the caller lends to
 /// [`copy_to`](PaddedText::copy_to). The memory safety of the parser depends on that.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct PaddedText<'t> {

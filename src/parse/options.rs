@@ -6,6 +6,7 @@ use crate::{
         ParseError,
         limits::{DuplicateKeys, Limits},
         read,
+        reader::{Reader, ReaderText},
     },
     value::Value,
 };
@@ -187,6 +188,44 @@ impl ParseOptions {
     /// Same as [`parse_document`](ParseOptions::parse_document). The buffer is dropped in that case.
     pub fn parse_document_owned(&self, text: impl Into<Vec<u8>>) -> Result<Document, ParseError> {
         read::read_document_owned(text.into(), self.limits())
+    }
+
+    /// Starts to read a text token by token, as [`Reader::new`] does, and refuses what these options refuse.
+    ///
+    /// The error comes when the reader gets to what's refused. If duplicate keys are refused, the reader keeps the keys
+    /// of the objects it's inside of, and otherwise it keeps none.
+    ///
+    /// ```
+    /// use jstrict::{ParseErrorKind, ParseOptions};
+    ///
+    /// let strict = ParseOptions::new().reject_duplicate_keys().max_values(1000);
+    /// let mut reader = strict.reader(r#"{"a": 1, "b": {"a": 2}, "a": 3}"#);
+    /// let error = reader.find_map(Result::err);
+    /// assert_eq!(
+    ///     error.map(|error| (error.kind(), error.location().column())),
+    ///     Some((ParseErrorKind::DuplicateKey, 25))
+    /// );
+    /// ```
+    #[must_use]
+    pub fn reader<'a>(&self, text: &'a str) -> Reader<'a> {
+        Reader::with_limits(ReaderText::new(text, self.limits()), self.limits())
+    }
+
+    /// Same as [`reader`](ParseOptions::reader), for bytes that may not be UTF-8, as [`Reader::from_bytes`] reads them.
+    ///
+    /// ```
+    /// use jstrict::{ParseErrorKind, ParseOptions};
+    ///
+    /// let mut reader = ParseOptions::new().max_depth(1).reader_from_bytes(b"[[]]");
+    /// let error = reader.find_map(Result::err);
+    /// assert_eq!(
+    ///     error.map(|error| error.kind()),
+    ///     Some(ParseErrorKind::DepthLimit)
+    /// );
+    /// ```
+    #[must_use]
+    pub fn reader_from_bytes<'a>(&self, bytes: &'a [u8]) -> Reader<'a> {
+        Reader::with_limits(ReaderText::from_bytes(bytes, self.limits()), self.limits())
     }
 
     /// The options as limits of a parse.

@@ -245,3 +245,35 @@ fn a_fault_of_the_grammar_comes_before_the_end_of_the_memory() {
     let text = format!("[0,x{}]", ",0".repeat(1_000));
     assert_eq!(parse_with_blocks_of(2_100, &text), Err((ParseErrorKind::UnexpectedCharacter, 3)));
 }
+
+/// The lists of a reader are those of the open containers and of their keys, and a string with an escape is copied twice. The
+/// block of the error is there in every case.
+#[test]
+fn a_reader_that_finds_no_memory_says_that_the_text_is_too_large() {
+    let options = ParseOptions::new().reject_duplicate_keys();
+    let deep = "[".repeat(100_000) + &"]".repeat(100_000);
+    let objects = r#"{"a":"#.repeat(50_000) + "0" + &"}".repeat(50_000);
+    let keys: Vec<_> = (0..50_000).map(|number| format!("\"{number}\":0")).collect();
+    let keys = format!("{{{}}}", keys.join(","));
+    let long = "a".repeat(100_000);
+    let decoded = [format!(r#"["\n{long}"]"#), format!(r#"{{"\n{long}":0}}"#)];
+    for text in [&deep, &objects, &keys, &decoded[0], &decoded[1]] {
+        assert!(options.reader(text).all(|token| token.is_ok()), "{text:.20}");
+        for largest in [300, 1_000, 10_000, 90_000] {
+            let mut reader = options.reader(text);
+            let answer = with_blocks_of(largest, || reader.try_for_each(|token| token.map(drop)));
+            assert_eq!(
+                answer.map_err(|error| error.kind()),
+                Err(ParseErrorKind::InputTooLarge),
+                "{largest} bytes for {text:.20}"
+            );
+        }
+    }
+    let mut reader = options.reader(&decoded[0]);
+    let read = || reader.try_for_each(|token| token.map(drop));
+    assert_eq!(parse_with_at_most(150_000, read), Err((ParseErrorKind::InputTooLarge, 1)));
+    // The copy of the text itself.
+    let mut reader = holding_at_most(100_000, || options.reader(&deep));
+    assert_eq!(reader.next().unwrap().map_err(|error| fault(&error)), Err((ParseErrorKind::InputTooLarge, 0)));
+    assert!(reader.next().is_none());
+}

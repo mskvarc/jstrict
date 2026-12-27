@@ -139,6 +139,18 @@ impl Index {
         self.give(key, member, key_of);
     }
 
+    /// Adds a member after all the others. Fails if there's no memory for it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there are already `u32::MAX` members.
+    pub(crate) fn try_push<'k>(&mut self, key: &str, key_of: impl Fn(usize) -> Option<&'k str>) -> Result<(), NoMemory> {
+        self.rings.make_room()?;
+        self.table.try_reserve(1, |slot| spread(slot.hash))?;
+        self.push(key, key_of);
+        Ok(())
+    }
+
     /// Adds a member at the position `at`, and moves the member there and all later ones back.
     ///
     /// `key_of` returns the keys by their positions before the change.

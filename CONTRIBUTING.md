@@ -32,11 +32,13 @@ A module is named after what it owns, and a module `value` is `src/value.rs` wit
 | `value` | `Value`, `Array`, `Object` and `Str`, what changes them, and `From` for the types of Rust |
 | `document` | `Document` and its table of nodes |
 | `value_ref` | `ValueRef`, `View`, `ArrayRef`, `ObjectRef`, `Member`, and everything that reads: lookups, `read_required`, `walk` and `TryFrom` into the types of Rust |
-| `parse` | the parser, `ParseOptions` and `ParseError` |
+| `parse` | the parser, `Reader`, `ParseOptions` and `ParseError` |
+| `raw_view` | `RawView`, a look into a `RawValue` without a parse |
 | `write` | the writer, `Format` and `quoted` |
+| `merge_patch` | JSON Merge Patch |
 | `compare` | `==`, `Hash` and `is_identical` |
 | `canonical` | the canonical form and `CanonicalError` |
-| `error` | `Error`, into which every other error turns |
+| `error`, `redacted` | `Error`, into which every other error turns, and the messages without anything from the JSON |
 | `iter` | the public names of the iterators |
 | `__private`, `json` | the macro `json!` and what it calls |
 | `serde` | everything that goes through serde |
@@ -124,7 +126,7 @@ The lint levels in `Cargo.toml`, `fuzz/Cargo.toml`, `clippy.toml`, `rustfmt.toml
 - `tests/compare/` and `tests/canonical/` compare `==`, `Hash` and the canonical form with slow references, on random pairs of values that are close to each other, and the unit tests of `src/compare/` compare its walks with each other. A change to one of them runs more pairs than the default: `PROPTEST_CASES=1000000 cargo test --release --all-features --test compare --test canonical random::`, and for ten times as many pairs of the walks `PROPTEST_CASES=1000000 cargo test --release --all-features --lib compare::tests::random`.
 - `tests/serde/` takes types there and back, through the formats of other crates too. `tests/serde-json/` is a package that compares jstrict with `serde_json`. A difference between the two needs a known reason there, and the reason a test. `PROPTEST_CASES` sets the number of its random cases as well.
 - `tests/compile-fail/` has mistakes in `json!`, and beside each one the message that a user sees, which has to point at the wrong token. It also has uses of a reference after its document is gone, and code that must stay an error so that 1.x can grow. After a toolchain update has changed the messages, `TRYBUILD=overwrite cargo test --package jstrict-compile-fail` writes them again, and the difference is reviewed.
-- The fuzz targets live in `fuzz/`, a cargo workspace of its own that builds on nightly: `cargo +nightly-2026-09-25 fuzz run <target> -- -dict=fuzz/json.dict`, for `parse`, `options`, `paths`, `roundtrip`, `differential`, `jstrict_0_16`, `numbers`, `equality`, `canonical` and `serde`. A change to the parser, the path of a place, the writer, the numbers, `==`, the canonical form or what goes through serde runs the targets it reaches for a few minutes.
+- The fuzz targets live in `fuzz/`, a cargo workspace of its own that builds on nightly: `cargo +nightly-2026-09-25 fuzz run <target> -- -dict=fuzz/json.dict`, for `parse`, `options`, `paths`, `reader`, `roundtrip`, `differential`, `jstrict_0_16`, `numbers`, `equality`, `canonical` and `serde`. A change to the parser, the reader, the path of a place, the writer, the numbers, `==`, the canonical form or what goes through serde runs the targets it reaches for a few minutes.
 - `JSTRICT_CORPUS=<directory> bash tests/oracles/languages/compare-languages.sh` compares the grammar with the JSON parsers of node, Python, Go, Ruby and jq over the same files. It judges the slow parser. `bash tests/oracles/languages/compare-texts.sh` compares the canonical form with the one that node writes, and the path of a fault with the one that `encoding/json/jsontext` of Go gives, on generated texts and, with `JSTRICT_CORPUS`, on those files too.
 - `cargo bench --package jstrict-benches` runs the benchmarks on generated documents, and with `JSTRICT_CORPUS` on those of the corpus too. Their results are not published.
 - `python3 tests/mutants/run.py` makes about 2,900 small changes to the code, one at a time, and fails if no test notices one of them. It needs `rustup component add llvm-tools` and takes 15 to 30 minutes on a machine with 16 cores, and `--files 'index|rings'` looks at the files that match. `tests/mutants/unnoticed.txt` has the changes that no test can or has to notice, each under its reason. A new one gets a test, and a line there only if none is possible.

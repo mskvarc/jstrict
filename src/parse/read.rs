@@ -16,6 +16,7 @@ use crate::{
     parse::{
         ParseError,
         ParseErrorKind,
+        WHITESPACE,
         build::{Build, Check, CountValues, Limited, Uncounted, ValueOfText, ValuesLeft},
         duplicates::{self, Duplicate},
         fault::{Fault, FaultKind},
@@ -39,9 +40,6 @@ const LIMITED: usize = 4096;
 /// The longest text, in bytes, that's copied to the stack for a check. For such a text an allocation would take longer
 /// than the check.
 const SHORT: usize = 256;
-
-/// The whitespace of RFC 8259 section 2.
-const WHITESPACE: [char; 4] = [' ', '\t', '\n', '\r'];
 
 /// The nodes of a text, and the numbers of the objects among them that need an index.
 type Nodes = (Table, Vec<u32>);
@@ -349,6 +347,17 @@ pub(super) fn valid_start(bytes: &[u8]) -> &str {
 #[cold]
 #[inline(never)]
 fn first_error(bytes: &[u8], limits: Limits) -> ParseError {
+    let (before, fault) = readable_start(bytes, limits);
+    let before = Padded::copy(before).map_err(|NoMemory| no_memory_for_text(limits));
+    match before.and_then(|before| nodes(&before, limits)) {
+        Err(error) if error.kind() != ParseErrorKind::UnexpectedEnd => error,
+        Ok(_) | Err(_) => ParseError::of_fault(fault, bytes, limits),
+    }
+}
+
+/// Returns the part of the bytes in front of the first one that can't be read, and why that one can't: it isn't UTF-8,
+/// or it's past the longest text.
+pub(super) fn readable_start(bytes: &[u8], limits: Limits) -> (&str, Fault) {
     let longest = limits.longest as usize;
     // A character has at most four bytes, so four more than the limit show whether one crosses it.
     let start = bytes.get(..longest.saturating_add(4)).unwrap_or(bytes);
@@ -362,12 +371,7 @@ fn first_error(bytes: &[u8], limits: Limits) -> ParseError {
     } else {
         (FaultKind::InvalidUtf8, valid.len())
     };
-    let before = valid.get(..offset).unwrap_or(valid);
-    let before = Padded::copy(before).map_err(|NoMemory| no_memory_for_text(limits));
-    match before.and_then(|before| nodes(&before, limits)) {
-        Err(error) if error.kind() != ParseErrorKind::UnexpectedEnd => error,
-        Ok(_) | Err(_) => ParseError::of_fault(Fault::new(kind, offset), bytes, limits),
-    }
+    (valid.get(..offset).unwrap_or(valid), Fault::new(kind, offset))
 }
 
 #[cfg(test)]

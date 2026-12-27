@@ -1,7 +1,7 @@
 //! The iterators over the items of an array and the members of an object in a text that's known to be JSON.
 
 use crate::{
-    parse,
+    parse::text_of_string,
     raw_value::RawValue,
     scan::{end_of_container, end_of_string},
 };
@@ -57,16 +57,6 @@ impl<'a> Parts<'a> {
     fn member(&mut self) -> Option<(Cow<'a, str>, &'a RawValue)> {
         let key = self.next()?;
         Some((text_of_string(key), self.value()?))
-    }
-}
-
-/// Returns the text of a string that's known to be JSON, without its quotation marks and escapes.
-pub(super) fn text_of_string(string: &str) -> Cow<'_, str> {
-    let inside = string.get(1..string.len().saturating_sub(1)).unwrap_or_default();
-    if inside.as_bytes().contains(&b'\\') {
-        Cow::Owned(parse::decoded(string))
-    } else {
-        Cow::Borrowed(inside)
     }
 }
 

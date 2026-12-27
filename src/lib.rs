@@ -210,7 +210,7 @@ pub use crate::{
     kind::Kind,
     location::Location,
     number::{InvalidNumber, NonFinite, Number, NumberBuf},
-    parse::{ParseError, ParseErrorKind, ParseOptions},
+    parse::{ParseError, ParseErrorKind, ParseOptions, Reader, Token},
     raw_value::RawValue,
     raw_view::RawView,
     redacted::Redacted,

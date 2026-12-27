@@ -117,6 +117,12 @@ impl Rings {
         (next > after).then_some(next)
     }
 
+    /// Makes sure that there's space for one more member in a ring of its own. Fails if there's no memory for it.
+    pub(super) fn make_room(&mut self) -> Result<(), NoMemory> {
+        memory::make_room(&mut self.next)?;
+        memory::make_room(&mut self.lasts)
+    }
+
     /// Adds a member after all the others, in a ring of its own, and returns its number.
     ///
     /// # Panics

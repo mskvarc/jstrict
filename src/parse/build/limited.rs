@@ -55,6 +55,11 @@ impl<'b, B, C> Limited<'b, B, C> {
     pub(in crate::parse) fn new(build: &'b mut B, levels: usize, values: C) -> Limited<'b, B, C> {
         Limited { build, levels, values }
     }
+
+    /// Returns what has counted the values.
+    pub(in crate::parse) fn into_values(self) -> C {
+        self.values
+    }
 }
 
 impl<B: Build, C: CountValues> Build for Limited<'_, B, C> {

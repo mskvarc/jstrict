@@ -23,17 +23,22 @@ mod padded;
 mod parser;
 mod path;
 mod read;
+mod reader;
 mod source;
 mod token;
 
 pub use crate::parse::{
     error::{ParseError, ParseErrorKind},
     options::ParseOptions,
+    reader::{Reader, Token},
 };
 
 use crate::{document::Document, parse::limits::Limits, raw_value::RawValue, value::Value};
-use alloc::{alloc::handle_alloc_error, boxed::Box, string::String, vec::Vec};
+use alloc::{alloc::handle_alloc_error, borrow::Cow, boxed::Box, string::String, vec::Vec};
 use core::{alloc::Layout, str::FromStr};
+
+/// The whitespace of RFC 8259 section 2.
+const WHITESPACE: [char; 4] = [' ', '\t', '\n', '\r'];
 
 impl Value {
     /// Parses a JSON text into a value that you can change.
@@ -112,11 +117,22 @@ impl Document {
     }
 }
 
-/// Returns the text of `string`, a JSON string that a parse has accepted, without its quotation marks and escapes.
+/// Returns the text of `string`, a JSON string that a parse has accepted, without its quotation marks and escapes. It
+/// borrows from the string if there's no escape in it.
+pub(crate) fn text_of_string(string: &str) -> Cow<'_, str> {
+    let inside = string.get(1..string.len().saturating_sub(1)).unwrap_or_default();
+    if inside.as_bytes().contains(&b'\\') {
+        Cow::Owned(decoded(string))
+    } else {
+        Cow::Borrowed(inside)
+    }
+}
+
+/// Decodes the escapes of `string`, a JSON string that a parse has accepted.
 ///
 /// The string has been read before, so only memory can be missing. That ends the program here, as it does when a
 /// `String` grows.
-pub(crate) fn decoded(string: &str) -> String {
+fn decoded(string: &str) -> String {
     match read::read_value(string.as_bytes(), Limits::NONE) {
         Ok(Value::String(text)) => text.into(),
         Ok(Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_)) | Err(_) => handle_alloc_error(Layout::for_value(string)),

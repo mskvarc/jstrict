@@ -10,7 +10,7 @@ mod tests;
 
 pub use crate::raw_view::parts::{RawValueItems, RawValueMembers};
 
-use crate::{kind::Kind, number::Number, raw_value::RawValue, raw_view::parts::text_of_string};
+use crate::{kind::Kind, number::Number, parse::text_of_string, raw_value::RawValue};
 use alloc::borrow::Cow;
 
 /// A [`RawValue`] taken apart by one level, so that you can `match` on it.
