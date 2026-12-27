@@ -11,6 +11,11 @@
 //! No token contains a zero byte. So a zero byte in the text ends a scan in the same way as the end of the text, and
 //! only a fault has to tell the two apart.
 
+#![expect(
+    clippy::inline_always,
+    reason = "a function that takes a level has to be part of the one that is compiled for it"
+)]
+
 use crate::{
     number::grammar::Cursor,
     parse::{
@@ -18,7 +23,7 @@ use crate::{
         fault::{Fault, FaultKind},
         padded::{PADDING, PaddedText},
     },
-    scan,
+    scan::{self, level::Level},
 };
 use core::{marker::PhantomData, ops::Range, ptr::NonNull};
 
@@ -189,8 +194,8 @@ impl<'a> Place<'a> {
     }
 
     /// Returns the first byte of the next token from here on, after any whitespace (RFC 8259 section 2).
-    #[inline]
-    pub(super) fn token(self) -> Byte<'a> {
+    #[inline(always)]
+    pub(super) fn token<L: Level>(self, _: L) -> Byte<'a> {
         let byte = Byte::at(self);
         if byte.value > b' ' { byte } else { self.token_behind_whitespace() }
     }
@@ -227,8 +232,61 @@ impl<'a> Place<'a> {
 
     /// Returns the first byte from here on that can't be in a string as it is.
     #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
+    #[inline(always)]
+    pub(super) fn string_end<L: Level>(self, level: L) -> Byte<'a> {
+        if !L::VALUES_IN_BLOCKS {
+            return self.string_end_in_words();
+        }
+        match level.stop_in_16(self.read()) {
+            // SAFETY: `StringScan` promises that no byte before the stop is zero, so all of them are in the text.
+            Some(stop) => Byte::at(unsafe { self.add(stop) }),
+            // SAFETY: `StringScan` promises that none of the 16 bytes is zero, so all of them are in the text.
+            None => unsafe { self.add(16) }.long_string_end(level),
+        }
+    }
+
+    /// Like [`Place::string_end`], for a key, whose length is easy to predict.
+    #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
+    #[inline(always)]
+    pub(super) fn key_end<L: Level>(self, level: L) -> Byte<'a> {
+        match level.stop_in_16(self.read()) {
+            // SAFETY: `StringScan` promises that no byte before the stop is zero, so all of them are in the text.
+            Some(stop) => Byte::at(unsafe { self.jump(stop) }),
+            // SAFETY: `StringScan` promises that none of the 16 bytes is zero, so all of them are in the text.
+            None => unsafe { self.add(16) }.long_key_end(level),
+        }
+    }
+
+    /// Finds the end of a key of 16 bytes or more, starting after those 16. Few keys are that long, and the rest of one
+    /// is usually short, so it's read like any other string.
+    #[inline(always)]
+    fn long_key_end<L: Level>(self, level: L) -> Byte<'a> {
+        if L::VALUES_IN_BLOCKS {
+            self.long_string_end(level)
+        } else {
+            self.long_key_end_in_words()
+        }
+    }
+
+    /// Like [`Place::string_end`], 32 bytes at a time.
+    #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
+    #[inline(always)]
+    fn long_string_end<L: Level>(self, level: L) -> Byte<'a> {
+        let mut place = self;
+        loop {
+            match level.stop_in_32(place.read()) {
+                // SAFETY: `StringScan` promises that none of the 32 bytes is zero, so all of them are in the text.
+                None => place = unsafe { place.add(32) },
+                // SAFETY: `StringScan` promises that no byte before the stop is zero, so all of them are in the text.
+                Some(stop) => return Byte::at(unsafe { place.add(stop) }),
+            }
+        }
+    }
+
+    /// Like [`Place::string_end`], eight bytes at a time.
+    #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
     #[inline]
-    pub(super) fn string_end(self) -> Byte<'a> {
+    fn string_end_in_words(self) -> Byte<'a> {
         let mut place = self;
         loop {
             match scan::stop(*place.read()) {
@@ -240,25 +298,11 @@ impl<'a> Place<'a> {
         }
     }
 
-    /// Like [`Place::string_end`], for a key, whose length is easy to predict.
-    #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
-    #[inline]
-    pub(super) fn key_end(self) -> Byte<'a> {
-        match scan::stop_in_block(self.read()) {
-            // SAFETY: `scan::stop_in_block` promises that no byte before the stop is zero, so all of them are in the
-            // text.
-            Some(stop) => Byte::at(unsafe { self.jump(stop) }),
-            // SAFETY: `scan::stop_in_block` promises that none of the 16 bytes is zero, so all of them are in the text.
-            None => unsafe { self.add(16) }.long_key_end(),
-        }
-    }
-
-    /// Finds the end of a key of 16 bytes or more, starting after those 16. Few keys are that long, and the rest of one
-    /// is usually short, so it's read like any other string.
+    /// Like [`Place::string_end_in_words`], in a function of its own because few keys need it.
     #[cold]
     #[inline(never)]
-    fn long_key_end(self) -> Byte<'a> {
-        self.string_end()
+    fn long_key_end_in_words(self) -> Byte<'a> {
+        self.string_end_in_words()
     }
 
     /// Like [`Place::add`], but by a jump on `length`. The CPU predicts the jump and reads the next token before the

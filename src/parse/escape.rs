@@ -9,6 +9,7 @@ use crate::{
         fault::{Fault, FaultKind},
         source::{Byte, Source},
     },
+    scan::baseline,
 };
 
 /// Reads the string whose first character is at `start` and whose first escape, or first fault, is at `stop`. Adds its
@@ -31,7 +32,7 @@ pub(super) fn decode<'a>(source: Source<'a>, start: usize, stop: Byte<'a>, decod
                 let (character, behind) = escape(source, end)?;
                 decoded.push(character).map_err(|_| Fault::no_memory(end))?;
                 plain = behind;
-                stop = source.place(behind).string_end();
+                stop = source.place(behind).string_end(baseline());
             }
             _ => return Err(source.unexpected_at(Expected::StringCharacter, end)),
         }

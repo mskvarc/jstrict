@@ -4,6 +4,11 @@
 //! ASCII. When a text is refused, everything that can be wrong with it is put in the order of the text, and the first
 //! fault becomes the error.
 
+#![expect(
+    clippy::inline_always,
+    reason = "a function that takes a level has to be part of the one that is compiled for it"
+)]
+
 use crate::{
     document::{Document, LargeObject, Node, ROOT, Table, TableBuilder},
     location::Location,
@@ -17,6 +22,10 @@ use crate::{
         limits::Limits,
         padded::{PADDING, Padded, PaddedText},
         parser,
+    },
+    scan::{
+        at_best_level,
+        level::{Level, Task},
     },
     value::Value,
     value_ref::value_of_nodes,
@@ -58,7 +67,12 @@ pub(super) fn read_value(bytes: &[u8], limits: Limits) -> Result<Value, ParseErr
     }
     let text = Padded::copy(check(bytes, limits)?).map_err(|NoMemory| no_memory_for_text(limits))?;
     let mut value = ValueOfText::new(text.text());
-    match parse(&text, limits, &mut value) {
+    let end = at_best_level(Parse {
+        text: &text,
+        limits,
+        build: &mut value,
+    });
+    match end {
         Ok(()) => value.finish().map_err(|NoMemory| no_memory_behind(text.text(), limits)),
         // The message says which container is still open, and a value doesn't know where one starts.
         Err(fault) if fault.is_end() => {
@@ -78,7 +92,7 @@ pub(super) fn check_value_in_bytes(bytes: &[u8]) -> Result<&str, ParseError> {
 pub(super) fn check_value(text: &str) -> Result<&str, ParseError> {
     let mut room = [0; SHORT + PADDING];
     let short = PaddedText::copy_to(&mut room, text);
-    if short.is_none_or(|short| parser::read(&short, &mut Check::default()).is_err()) {
+    if short.is_none_or(|short| at_best_level(CheckGrammar(short)).is_err()) {
         check_length(text)?;
         check_padded(&Padded::copy(text).map_err(|NoMemory| no_memory_for_text(Limits::NONE))?)?;
     }
@@ -114,7 +128,7 @@ fn check_length(text: &str) -> Result<(), ParseError> {
 
 /// Checks that `text` is a JSON text.
 fn check_padded(text: &Padded) -> Result<(), ParseError> {
-    match parser::read(&text.lend(), &mut Check::default()) {
+    match at_best_level(CheckGrammar(text.lend())) {
         Ok(()) => Ok(()),
         // The message says which container is still open, and only the nodes know that.
         Err(fault) => nodes(text, Limits::NONE).and(Err(ParseError::of_fault(fault, text.text().as_bytes(), Limits::NONE))),
@@ -163,21 +177,103 @@ fn into_text(bytes: Vec<u8>, limits: Limits) -> Result<String, ParseError> {
     Ok(unsafe { String::from_utf8_unchecked(bytes) })
 }
 
-/// Passes what the text says to `build`, up to the first fault.
-fn parse<B: Build>(text: &Padded, limits: Limits, build: &mut B) -> Result<(), Fault> {
-    match (limits.max_depth, limits.max_values) {
-        (None, None) => parser::read(&text.lend(), build),
-        (Some(levels), None) => parse_within(text, levels, Uncounted, build),
-        // No text has that many levels.
-        (levels, Some(values)) => parse_within(text, levels.unwrap_or(usize::MAX), ValuesLeft(values), build),
+/// Checks the grammar of a text and keeps nothing of it.
+struct CheckGrammar<'t>(PaddedText<'t>);
+
+impl Task for CheckGrammar<'_> {
+    type Answer = Result<(), Fault>;
+
+    #[inline(always)]
+    fn at<L: Level>(self, level: L) -> Result<(), Fault> {
+        parser::read(&self.0, &mut Check::default(), level)
     }
 }
 
-/// Passes what the text says to `build`, up to the first fault. A container below `levels` levels is a fault too, and
-/// so is a value when `values` has none left. Kept out of line, because it's another copy of the parser core.
-#[inline(never)]
-fn parse_within<B: Build, C: CountValues>(text: &Padded, levels: usize, values: C, build: &mut B) -> Result<(), Fault> {
-    parser::read(&text.lend(), &mut Limited::new(build, levels, values))
+/// Passes what a text says to a [`Build`], up to the first fault.
+struct Parse<'t, 'b, B> {
+    /// The text.
+    text: &'t Padded,
+    /// What it's refused for besides a fault.
+    limits: Limits,
+    /// What gets the values and the keys.
+    build: &'b mut B,
+}
+
+impl<B: Build> Task for Parse<'_, '_, B> {
+    type Answer = Result<(), Fault>;
+
+    #[inline(always)]
+    fn at<L: Level>(self, level: L) -> Result<(), Fault> {
+        let Parse { text, limits, build } = self;
+        match (limits.max_depth, limits.max_values) {
+            (None, None) => parser::read(&text.lend(), build, level),
+            (Some(levels), None) => level.run(ParseWithin {
+                text,
+                levels,
+                values: Uncounted,
+                build,
+            }),
+            // No text has that many levels.
+            (levels, Some(values)) => level.run(ParseWithin {
+                text,
+                levels: levels.unwrap_or(usize::MAX),
+                values: ValuesLeft(values),
+                build,
+            }),
+        }
+    }
+}
+
+/// Passes what a text says to a [`Build`], up to the first fault. A container below `levels` levels is a fault too, and
+/// so is a value when `values` has none left. It runs in a function of its own, because it's another copy of the parser
+/// core.
+struct ParseWithin<'t, 'b, B, C> {
+    /// The text.
+    text: &'t Padded,
+    /// How many levels a value may have.
+    levels: usize,
+    /// How many values may still come.
+    values: C,
+    /// What gets the values and the keys.
+    build: &'b mut B,
+}
+
+impl<B: Build, C: CountValues> Task for ParseWithin<'_, '_, B, C> {
+    type Answer = Result<(), Fault>;
+
+    #[inline(always)]
+    fn at<L: Level>(self, level: L) -> Result<(), Fault> {
+        let ParseWithin { text, levels, values, build } = self;
+        parser::read(&text.lend(), &mut Limited::new(build, levels, values), level)
+    }
+}
+
+/// Reads the nodes of a text up to its first fault, and that fault.
+struct ReadNodes<'t> {
+    /// The text.
+    text: &'t Padded,
+    /// What it's refused for besides a fault.
+    limits: Limits,
+}
+
+impl Task for ReadNodes<'_> {
+    type Answer = (TableBuilder, Result<(), Fault>);
+
+    #[inline(always)]
+    fn at<L: Level>(self, level: L) -> (TableBuilder, Result<(), Fault>) {
+        let ReadNodes { text, limits } = self;
+        let length = text.text().len();
+        // With such a limit a text can be refused after a few bytes, so it doesn't get space for all its nodes at once.
+        let expected = if limits.need_counting() { length.min(LIMITED) } else { length };
+        let mut table = TableBuilder::new(expected);
+        let end = Parse {
+            text,
+            limits,
+            build: &mut table,
+        }
+        .at(level);
+        (table, end)
+    }
 }
 
 /// Returns the nodes of a text up to its first fault, and that fault.
@@ -187,12 +283,7 @@ fn parse_within<B: Build, C: CountValues>(text: &Padded, levels: usize, values: 
 /// the list.
 #[inline(never)]
 pub(super) fn nodes_up_to_fault(text: &Padded, limits: Limits) -> (TableBuilder, Result<(), Fault>) {
-    let source = text.text();
-    // With such a limit a text can be refused after a few bytes, so it doesn't get space for all its nodes at once.
-    let expected = if limits.need_counting() { source.len().min(LIMITED) } else { source.len() };
-    let mut table = TableBuilder::new(expected);
-    let end = parse(text, limits, &mut table);
-    (table, end)
+    at_best_level(ReadNodes { text, limits })
 }
 
 /// Returns the nodes of a text, or the error for its first fault.

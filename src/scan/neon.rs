@@ -4,7 +4,11 @@
 //! instruction that takes one bit of each byte, so the flags of a block are narrowed to half their width, which leaves
 //! four bits for each byte.
 
-use crate::scan::stops::Stops;
+use crate::scan::{
+    level::{Level, Task},
+    stops::Stops,
+    strings::StringScan,
+};
 use core::arch::aarch64::{
     uint8x16_t,
     vceqq_u8,
@@ -22,6 +26,33 @@ use core::arch::aarch64::{
 
 /// The number of bits that a byte has in the marks.
 pub(crate) const WIDTH: usize = 4;
+
+/// The level of a CPU with NEON. Every target of this module has it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Neon;
+
+impl Level for Neon {
+    #[inline(never)]
+    fn run<T: Task>(self, task: T) -> T::Answer {
+        task.at(self)
+    }
+}
+
+/// `marks` marks each byte that [`StringScan`] calls a stop and no other, and the lowest mark belongs to the first one.
+impl StringScan for Neon {
+    const VALUES_IN_BLOCKS: bool = false;
+
+    #[inline]
+    fn stop_in_16(self, block: &[u8; 16]) -> Option<usize> {
+        stop_in_block(block)
+    }
+
+    #[inline]
+    fn stop_in_32(self, block: &[u8; 32]) -> Option<usize> {
+        let ([low, high], []) = block.as_chunks::<16>() else { return Some(0) };
+        stop_in_block(low).or_else(|| stop_in_block(high).map(|position| 16 + position))
+    }
+}
 
 /// Returns the position in `block` of the first byte that can't be in a string as it is: a quotation mark, a backslash
 /// or a control character (RFC 8259 section 7). Returns `None` only if there isn't one.

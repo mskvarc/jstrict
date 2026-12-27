@@ -24,6 +24,7 @@ mod parser;
 mod path;
 mod read;
 mod source;
+mod token;
 
 pub use crate::parse::{
     error::{ParseError, ParseErrorKind},

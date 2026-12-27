@@ -1,13 +1,42 @@
 //! Scans a block as two words, for a target without vectors.
 
 use crate::scan::{
+    level::{Level, Task},
     stop,
     stops::Stops,
+    strings::StringScan,
     word::{HIGH, LOW, marks_from_the_first},
 };
 
 /// The number of bits that a byte has in the marks.
 pub(crate) const WIDTH: usize = 1;
+
+/// The level that needs no vectors, so every CPU has it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Portable;
+
+impl Level for Portable {
+    #[inline(never)]
+    fn run<T: Task>(self, task: T) -> T::Answer {
+        task.at(self)
+    }
+}
+
+/// Every answer comes from [`stop`].
+impl StringScan for Portable {
+    const VALUES_IN_BLOCKS: bool = false;
+
+    #[inline]
+    fn stop_in_16(self, block: &[u8; 16]) -> Option<usize> {
+        stop_in_block(block)
+    }
+
+    #[inline]
+    fn stop_in_32(self, block: &[u8; 32]) -> Option<usize> {
+        let ([low, high], []) = block.as_chunks::<16>() else { return Some(0) };
+        stop_in_block(low).or_else(|| stop_in_block(high).map(|position| 16 + position))
+    }
+}
 
 /// Returns the position in `block` of the first byte that can't be in a string as it is, which [`stop`] finds in each
 /// half. Returns `None` only if there isn't one.

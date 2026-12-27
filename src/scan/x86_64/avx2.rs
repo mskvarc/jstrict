@@ -1,0 +1,50 @@
+//! The kernels for a CPU with AVX2.
+//!
+//! They find the same bytes in the same way as those for SSE2, 32 at a time. The one for 16 bytes only differs in how
+//! its instructions are encoded, which saves copies of registers.
+
+use core::{
+    arch::x86_64::{
+        _mm_cmpeq_epi8,
+        _mm_loadu_si128,
+        _mm_min_epu8,
+        _mm_movemask_epi8,
+        _mm_or_si128,
+        _mm_set1_epi8,
+        _mm_xor_si128,
+        _mm256_cmpeq_epi8,
+        _mm256_loadu_si256,
+        _mm256_min_epu8,
+        _mm256_movemask_epi8,
+        _mm256_or_si256,
+        _mm256_set1_epi8,
+        _mm256_xor_si256,
+    },
+    ptr,
+};
+
+/// Marks each byte that can't be in a string as it is. Every byte has one bit, and the first byte has the lowest one.
+#[expect(unsafe_code, reason = "the load of a vector takes a pointer")]
+#[inline]
+#[target_feature(enable = "avx2")]
+pub(super) fn marks_in_16(block: &[u8; 16]) -> u32 {
+    // SAFETY: the block has the 16 bytes that are read, and the load doesn't need any alignment.
+    let bytes = unsafe { _mm_loadu_si128(ptr::from_ref(block).cast()) };
+    let turned = _mm_xor_si128(bytes, _mm_set1_epi8(0x02));
+    let quote_or_control = _mm_cmpeq_epi8(_mm_min_epu8(turned, _mm_set1_epi8(0x20)), turned);
+    let solidus = _mm_cmpeq_epi8(bytes, _mm_set1_epi8(b'\\'.cast_signed()));
+    _mm_movemask_epi8(_mm_or_si128(quote_or_control, solidus)).cast_unsigned()
+}
+
+/// Like [`marks_in_16`], for 32 bytes.
+#[expect(unsafe_code, reason = "the load of a vector takes a pointer")]
+#[inline]
+#[target_feature(enable = "avx2")]
+pub(super) fn marks_in_32(block: &[u8; 32]) -> u32 {
+    // SAFETY: the block has the 32 bytes that are read, and the load doesn't need any alignment.
+    let bytes = unsafe { _mm256_loadu_si256(ptr::from_ref(block).cast()) };
+    let turned = _mm256_xor_si256(bytes, _mm256_set1_epi8(0x02));
+    let quote_or_control = _mm256_cmpeq_epi8(_mm256_min_epu8(turned, _mm256_set1_epi8(0x20)), turned);
+    let solidus = _mm256_cmpeq_epi8(bytes, _mm256_set1_epi8(b'\\'.cast_signed()));
+    _mm256_movemask_epi8(_mm256_or_si256(quote_or_control, solidus)).cast_unsigned()
+}

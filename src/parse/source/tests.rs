@@ -8,6 +8,11 @@ use crate::{
         padded::Padded,
         source::{Byte, Source},
     },
+    scan::{
+        at_every_level,
+        baseline,
+        level::{Level, Task},
+    },
 };
 use alloc::{format, string::String};
 
@@ -24,20 +29,33 @@ fn expected(text: &str, start: usize, stops: fn(u8) -> bool) -> (usize, u8) {
 
 /// Every scan from every place of `text` stops where a look at one byte after the other does.
 fn check(text: &str) {
-    let padded = Padded::copy(text).unwrap();
-    let padded = padded.lend();
-    let source = Source::new(&padded);
-    for start in 0..=text.len() {
-        let place = source.place(start);
-        assert_eq!(source.offset(place), start);
-        assert_eq!(source.is_end(place), start == text.len());
-        let string = expected(text, start, |byte| byte < b' ' || byte == b'"' || byte == b'\\');
-        assert_eq!(described(source, place.string_end()), string, "{text:?} from {start}");
-        assert_eq!(described(source, place.key_end()), string, "{text:?} from {start}");
-        let token = expected(text, start, |byte| !matches!(byte, b' ' | b'\t' | b'\n' | b'\r'));
-        assert_eq!(described(source, place.token()), token, "{text:?} from {start}");
-        let digits = expected(text, start, |byte| !byte.is_ascii_digit());
-        assert_eq!(described(source, Byte::at(place).skip_digits()), digits, "{text:?} from {start}");
+    at_every_level(Scans(text));
+}
+
+/// Does every scan of a level from every place of a text.
+#[derive(Clone, Copy)]
+struct Scans<'t>(&'t str);
+
+impl Task for Scans<'_> {
+    type Answer = ();
+
+    fn at<L: Level>(self, level: L) {
+        let Scans(text) = self;
+        let padded = Padded::copy(text).unwrap();
+        let padded = padded.lend();
+        let source = Source::new(&padded);
+        for start in 0..=text.len() {
+            let place = source.place(start);
+            assert_eq!(source.offset(place), start);
+            assert_eq!(source.is_end(place), start == text.len());
+            let string = expected(text, start, |byte| byte < b' ' || byte == b'"' || byte == b'\\');
+            assert_eq!(described(source, place.string_end(level)), string, "{text:?} from {start}");
+            assert_eq!(described(source, place.key_end(level)), string, "{text:?} from {start}");
+            let token = expected(text, start, |byte| !matches!(byte, b' ' | b'\t' | b'\n' | b'\r'));
+            assert_eq!(described(source, place.token(level)), token, "{text:?} from {start}");
+            let digits = expected(text, start, |byte| !byte.is_ascii_digit());
+            assert_eq!(described(source, Byte::at(place).skip_digits()), digits, "{text:?} from {start}");
+        }
     }
 }
 
@@ -65,11 +83,11 @@ fn no_step_goes_behind_the_end() {
     let padded = Padded::copy("[ ").unwrap();
     let padded = padded.lend();
     let source = Source::new(&padded);
-    let bracket = source.start().token();
+    let bracket = source.start().token(baseline());
     assert_eq!(described(source, bracket), (0, b'['));
-    let end = bracket.behind().token();
+    let end = bracket.behind().token(baseline());
     assert_eq!(described(source, end), (2, 0));
-    assert_eq!(described(source, end.behind().token()), (2, 0));
+    assert_eq!(described(source, end.behind().token(baseline())), (2, 0));
     assert_eq!(described(source, end.step()), (2, 0));
     assert_eq!(source.offset(source.place(3)), 2);
 }

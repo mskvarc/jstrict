@@ -16,7 +16,7 @@ Every review comes back to these, so read them before you write code.
 - Time and memory are linear in the input plus the output. The exceptions are sorting, in `sort_keys` and canonical output, which takes n log n, and indented output, whose length grows with the depth of the value.
 - `unsafe_code` is denied, and `unsafe` appears only under a narrow `#[expect(unsafe_code, reason = "...")]`, with a `// SAFETY:` comment saying why the block is sound.
 - The crate is `no_std` with `alloc`, and no build needs a C toolchain.
-- Every vector kernel has a portable equivalent, which `--cfg jstrict_scalar` selects for a whole build, and is tested against it.
+- Every vector kernel has a portable equivalent, which `--cfg jstrict_scalar` selects for a whole build, and is tested against it. On `x86_64` the crate picks its kernels at run time, and `--cfg 'jstrict_level="sse2"'`, `"sse42"` or `"avx2"` sets the highest level that it may pick.
 
 ## Where the Code Is
 

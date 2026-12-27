@@ -8,12 +8,45 @@ mod changed_texts;
 use crate::{
     document::{Table, TableBuilder},
     parse::{ParseError, ParseErrorKind, fault::Fault, limits::Limits, padded::Padded, parser::read},
+    scan::{
+        at_every_level,
+        baseline,
+        level::{Level, Task},
+    },
 };
 
-/// The nodes of `text`, or its first fault.
+/// The nodes of `text`, or its first fault. Every level gives the same answer.
 fn nodes(text: &str) -> Result<Table, Fault> {
-    let mut table = TableBuilder::new(text.len());
-    read(&Padded::copy(text).unwrap().lend(), &mut table).map(|()| table.finish().0)
+    let text = Padded::copy(text).unwrap();
+    let answer = nodes_at(&text, baseline());
+    at_every_level(SameNodes {
+        text: &text,
+        expected: &answer,
+    });
+    answer
+}
+
+/// The nodes of `text` as the core at this level reads them.
+fn nodes_at<L: Level>(text: &Padded, level: L) -> Result<Table, Fault> {
+    let mut table = TableBuilder::new(text.text().len());
+    read(&text.lend(), &mut table, level).map(|()| table.finish().0)
+}
+
+/// Reads a text at a level, and compares the answer with the one of another level.
+#[derive(Clone, Copy)]
+struct SameNodes<'t> {
+    /// The text.
+    text: &'t Padded,
+    /// The answer of the other level.
+    expected: &'t Result<Table, Fault>,
+}
+
+impl Task for SameNodes<'_> {
+    type Answer = ();
+
+    fn at<L: Level>(self, level: L) {
+        assert_eq!(nodes_at(self.text, level), *self.expected, "{:?}", self.text.text());
+    }
 }
 
 /// The text of the node of `source` with this number, if it has one.

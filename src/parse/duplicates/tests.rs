@@ -7,6 +7,7 @@ use crate::{
         padded::Padded,
         parser,
     },
+    scan::baseline,
 };
 use alloc::{format, string::String, vec::Vec};
 use core::cell::Cell;
@@ -16,7 +17,7 @@ fn object(keys: &[String]) -> (Padded, Table) {
     let members: Vec<_> = keys.iter().map(|key| format!("\"{key}\":0")).collect();
     let text = Padded::copy(&format!("{{{}}}", members.join(","))).unwrap();
     let mut table = TableBuilder::new(text.text().len());
-    parser::read(&text.lend(), &mut table).unwrap();
+    parser::read(&text.lend(), &mut table, baseline()).unwrap();
     let (table, _) = table.finish();
     (text, table)
 }

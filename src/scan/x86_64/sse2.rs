@@ -1,4 +1,4 @@
-//! The kernel for the vectors of `x86_64`.
+//! The kernels for SSE2, which every `x86_64` has.
 //!
 //! If you flip its bit 0x02, the quotation mark, 0x22, comes right after the control characters, so one comparison
 //! finds both. SSE2 only compares bytes as signed numbers, but it does have the minimum of unsigned ones. A byte is at
@@ -24,6 +24,19 @@ pub(crate) const WIDTH: usize = 1;
 pub(crate) fn stop_in_block(block: &[u8; 16]) -> Option<usize> {
     // SAFETY: `scan` declares this module only for targets that have SSE2.
     let marks = unsafe { marks(block) };
+    (marks != 0).then(|| marks.trailing_zeros() as usize)
+}
+
+/// Like [`stop_in_block`], for 32 bytes, with a single test for all of them.
+#[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+#[inline]
+pub(crate) fn stop_in_32(block: &[u8; 32]) -> Option<usize> {
+    let ([low, high], []) = block.as_chunks::<16>() else { return Some(0) };
+    // SAFETY: `scan` declares this module only for targets that have SSE2.
+    let low = unsafe { marks(low) };
+    // SAFETY: `scan` declares this module only for targets that have SSE2.
+    let high = unsafe { marks(high) };
+    let marks = low | high << 16;
     (marks != 0).then(|| marks.trailing_zeros() as usize)
 }
 

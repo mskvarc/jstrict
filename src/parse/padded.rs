@@ -5,10 +5,10 @@ use alloc::string::String;
 use core::ops::Range;
 
 /// The number of zero bytes after a text, which is the length of the longest read of the parser.
-pub(super) const PADDING: usize = 16;
+pub(super) const PADDING: usize = 32;
 
 /// [`PADDING`] zero bytes as a `str`.
-const ZEROS: &str = "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+const ZEROS: &str = "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
 const _: () = assert!(ZEROS.len() == PADDING);
 
 /// A text of at most `u32::MAX` bytes with [`PADDING`] zero bytes after it.
@@ -119,7 +119,8 @@ mod tests {
             let room = &mut room[..3 + PADDING + spare];
             let copy = PaddedText::copy_to(room, "[1]").unwrap();
             assert_eq!((copy.len(), copy.part(0..3)), (3, Some("[1]")));
-            assert_eq!(copy.bytes()[..3 + PADDING], *b"[1]\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0");
+            assert_eq!(copy.bytes()[..3], *b"[1]");
+            assert_eq!(copy.bytes()[3..3 + PADDING], [0; PADDING]);
         }
         for length in 0..3 + PADDING {
             assert!(PaddedText::copy_to(&mut [0; 3 + PADDING][..length], "[1]").is_none(), "{length}");
