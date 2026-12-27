@@ -435,6 +435,11 @@ const HEX: &str = "0123456789abcdef";
 /// startup cost (thread-local borrow + reserve) does not dominate.
 const SIMD_ESCAPE_MIN: usize = 64;
 
+/// The most bytes of a string escaped at once. The escape buffer takes six times as
+/// many, and each thread keeps its own for as long as it lives, so a longer string is
+/// escaped in parts instead of growing it.
+const SIMD_ESCAPE_MAX: usize = 16 * 1024;
+
 thread_local! {
 	static ESCAPE_BUFFER: RefCell<Vec<u8>> =
 		RefCell::new(Vec::with_capacity(256));
@@ -466,21 +471,37 @@ pub fn string_literal(s: &str, f: &mut fmt::Formatter) -> fmt::Result {
 			f.write_str(run)?;
 		}
 		f.write_str("\"")
+	} else if bytes.len() <= SIMD_ESCAPE_MAX {
+		escape_in_buffer(s, |quoted| f.write_str(quoted))
 	} else {
-		ESCAPE_BUFFER.with_borrow_mut(|buf| {
-			buf.clear();
-			// `format_string` panics if the destination is undersized; the
-			// worst case is 6 bytes per input byte plus the surrounding
-			// quotes and a SIMD overshoot margin.
-			buf.reserve(s.len() * 6 + 32 + 3);
-			json_escape_simd::escape_into(s, buf);
-			// SAFETY: `escape_into` writes only ASCII escape sequences and
-			// the original UTF-8 source bytes. The two surrounding `"` and
-			// any escape bytes are ASCII, and untouched runs of input are
-			// already valid UTF-8.
-			f.write_str(unsafe { str::from_utf8_unchecked(buf) })
-		})
+		f.write_str("\"")?;
+		let mut rest = s;
+		while !rest.is_empty() {
+			let (part, after) = rest.split_at(rest.floor_char_boundary(SIMD_ESCAPE_MAX));
+			// The quotes are ASCII, so what is between them is a `str` of its own.
+			escape_in_buffer(part, |quoted| f.write_str(&quoted[1..quoted.len() - 1]))?;
+			rest = after;
+		}
+		f.write_str("\"")
 	}
+}
+
+/// Hands `write` the string literal of `s`, quotes included, from the buffer of this
+/// thread. `s` has at most [`SIMD_ESCAPE_MAX`] bytes.
+fn escape_in_buffer(s: &str, write: impl FnOnce(&str) -> fmt::Result) -> fmt::Result {
+	ESCAPE_BUFFER.with_borrow_mut(|buf| {
+		buf.clear();
+		// `escape_into` panics if the destination is undersized; the
+		// worst case is 6 bytes per input byte plus the surrounding
+		// quotes and a SIMD overshoot margin.
+		buf.reserve(s.len() * 6 + 32 + 3);
+		json_escape_simd::escape_into(s, buf);
+		// SAFETY: `escape_into` writes only ASCII escape sequences and
+		// the original UTF-8 source bytes. The two surrounding `"` and
+		// any escape bytes are ASCII, and untouched runs of input are
+		// already valid UTF-8.
+		write(unsafe { str::from_utf8_unchecked(buf) })
+	})
 }
 
 /// Returns the byte length of string literal according to [RFC8785](https://www.rfc-editor.org/rfc/rfc8785#name-serialization-of-strings).

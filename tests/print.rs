@@ -1,6 +1,6 @@
 use core::fmt::Write as _;
 use core::str;
-use jstrict::{Parse, Print, json};
+use jstrict::{Parse, Print, Value, json};
 
 #[test]
 fn print_01() {
@@ -201,4 +201,31 @@ fn print_simd_threshold_boundary() {
 
 	assert_eq!(p63, manual_escape(&s63));
 	assert_eq!(p64, manual_escape(&s64));
+}
+
+/// A long string is escaped in parts, which begin and end between characters.
+#[test]
+fn a_long_string_is_printed_as_a_whole_one_is() {
+	for piece in [
+		"a",
+		"é",
+		"\u{1F600}",
+		"\"",
+		"\\",
+		"\u{1}",
+		"aé\u{1F600}\"\\\n\u{1F}",
+	] {
+		for shift in 0..4 {
+			for length in [16_383_usize, 16_384, 16_385, 70_000] {
+				let text = "x".repeat(shift) + &piece.repeat(length.div_ceil(piece.len()));
+				let printed = Value::String(text.as_str().into())
+					.compact_print()
+					.to_string();
+				assert!(
+					printed == serde_json::to_string(&text).unwrap(),
+					"{piece:?} {shift} {length}"
+				);
+			}
+		}
+	}
 }
