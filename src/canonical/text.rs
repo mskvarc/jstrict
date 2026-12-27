@@ -32,12 +32,19 @@ struct Text<'a> {
     members: Vec<(&'a str, ValueRef<'a>)>,
 }
 
-/// Returns the canonical text of a value.
-pub(super) fn text_of(value: ValueRef<'_>) -> Result<String, CanonicalError> {
+/// Writes the canonical text of a value and returns it.
+///
+/// `pass_on` gets the text so far from time to time and can take it out, so that a long one doesn't have to be in
+/// memory as a whole.
+pub(super) fn text_of<E: From<CanonicalError>>(value: ValueRef<'_>, mut pass_on: impl FnMut(&mut String) -> Result<(), E>) -> Result<String, E> {
     let mut text = Text::default();
     let mut next = Some(value);
     while let Some(value) = next {
         text.write(value)?;
+        // `separate` has to see the bracket of a container that was just opened.
+        if !text.ends_with_opening() {
+            pass_on(&mut text.written)?;
+        }
         next = text.advance();
     }
     Ok(text.written)
@@ -97,9 +104,14 @@ impl<'a> Text<'a> {
 
     /// Writes a comma, unless a container was just opened. This works because no value ends with an opening bracket.
     fn separate(&mut self) {
-        if !self.written.ends_with(['[', '{']) {
+        if !self.ends_with_opening() {
             self.written.push(',');
         }
+    }
+
+    /// Whether the text ends with an opening bracket.
+    fn ends_with_opening(&self) -> bool {
+        self.written.ends_with(['[', '{'])
     }
 
     /// Writes a string with its quotation marks and escapes.

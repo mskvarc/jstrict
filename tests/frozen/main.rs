@@ -5,6 +5,8 @@
 
 mod bounds_and_constants;
 mod canonical_form;
+#[cfg(feature = "std")]
+mod canonical_output;
 mod equality;
 mod errors;
 mod expressions;

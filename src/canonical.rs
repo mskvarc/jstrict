@@ -27,8 +27,12 @@
 pub(crate) mod error;
 mod text;
 
+#[cfg(feature = "std")]
+use crate::write::output::LARGEST;
 use crate::{canonical::error::CanonicalError, value_ref::ValueRef};
 use alloc::string::String;
+#[cfg(feature = "std")]
+use std::io;
 
 /// Returns the canonical text of a document or a value.
 ///
@@ -49,5 +53,67 @@ use alloc::string::String;
 /// value has several faults, the error is about one of them, and which one isn't promised.
 #[doc(alias = "to_vec")]
 pub fn to_string<'a>(value: impl Into<ValueRef<'a>>) -> Result<String, CanonicalError> {
-    text::text_of(value.into())
+    text::text_of(value.into(), |_| Ok(()))
+}
+
+/// Writes the canonical text of a document or a value to a file, a socket or a hasher.
+///
+/// It's the same text as that of [`to_string`], with the same rounding. It goes out in pieces of about 64 KiB, so a
+/// long text doesn't take much memory, and `out` doesn't need a buffer. The hashers of the `digest` crates implement
+/// `io::Write`, so they can be `out`. Pass `&mut out` if you need it afterwards.
+///
+/// It doesn't flush `out`. If `out` has a buffer, such as a `BufWriter`, flush it yourself. If you let it drop instead,
+/// you won't see an error from its last bytes.
+///
+/// ```
+/// use jstrict::{canonical, json};
+///
+/// let mut text = Vec::new();
+/// canonical::write_to(&json!({"b": 1, "a": [true]}), &mut text)?;
+/// assert_eq!(text, br#"{"a":[true],"b":1}"#);
+/// # Ok::<(), std::io::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// - The first error of `out`, unchanged.
+/// - An error of the kind [`InvalidData`](std::io::ErrorKind::InvalidData) that holds a [`CanonicalError`], if the
+///   value has no canonical text. A part of the text can be in `out` by then, so don't use a hash of it.
+#[cfg(feature = "std")]
+pub fn write_to<'a>(value: impl Into<ValueRef<'a>>, mut out: impl io::Write) -> io::Result<()> {
+    let rest = text::text_of(value.into(), |text| {
+        if text.len() >= LARGEST {
+            out.write_all(text.as_bytes())?;
+            text.clear();
+        }
+        Ok::<(), Unwritten>(())
+    });
+    match rest {
+        Ok(rest) => out.write_all(rest.as_bytes()),
+        Err(Unwritten::Output(error)) => Err(error),
+        Err(Unwritten::Value(error)) => Err(io::Error::new(io::ErrorKind::InvalidData, error)),
+    }
+}
+
+/// Why [`write_to`] stops.
+#[cfg(feature = "std")]
+enum Unwritten {
+    /// The value has no canonical text.
+    Value(CanonicalError),
+    /// The output has failed.
+    Output(io::Error),
+}
+
+#[cfg(feature = "std")]
+impl From<CanonicalError> for Unwritten {
+    fn from(error: CanonicalError) -> Unwritten {
+        Unwritten::Value(error)
+    }
+}
+
+#[cfg(feature = "std")]
+impl From<io::Error> for Unwritten {
+    fn from(error: io::Error) -> Unwritten {
+        Unwritten::Output(error)
+    }
 }
