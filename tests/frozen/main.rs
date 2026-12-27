@@ -17,6 +17,7 @@ mod numbers;
 mod parsing;
 mod pointers;
 mod raw_values;
+mod raw_views;
 mod redacted_errors;
 #[cfg(feature = "serde")]
 mod through_serde;

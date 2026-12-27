@@ -31,9 +31,9 @@ pub use crate::parse::{
     options::ParseOptions,
 };
 
-use crate::{document::Document, raw_value::RawValue, value::Value};
-use alloc::{boxed::Box, string::String, vec::Vec};
-use core::str::FromStr;
+use crate::{document::Document, parse::limits::Limits, raw_value::RawValue, value::Value};
+use alloc::{alloc::handle_alloc_error, boxed::Box, string::String, vec::Vec};
+use core::{alloc::Layout, str::FromStr};
 
 impl Value {
     /// Parses a JSON text into a value that you can change.
@@ -109,6 +109,17 @@ impl Document {
     /// Same as [`Document::parse`]. The buffer is dropped in that case.
     pub fn parse_owned(text: impl Into<Vec<u8>>) -> Result<Document, ParseError> {
         ParseOptions::new().parse_document_owned(text)
+    }
+}
+
+/// Returns the text of `string`, a JSON string that a parse has accepted, without its quotation marks and escapes.
+///
+/// The string has been read before, so only memory can be missing. That ends the program here, as it does when a
+/// `String` grows.
+pub(crate) fn decoded(string: &str) -> String {
+    match read::read_value(string.as_bytes(), Limits::NONE) {
+        Ok(Value::String(text)) => text.into(),
+        Ok(Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_)) | Err(_) => handle_alloc_error(Layout::for_value(string)),
     }
 }
 

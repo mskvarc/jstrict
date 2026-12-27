@@ -175,6 +175,7 @@ mod number;
 mod parse;
 mod pointer;
 mod raw_value;
+mod raw_view;
 mod redacted;
 mod same_text;
 mod scan;
@@ -211,6 +212,7 @@ pub use crate::{
     number::{InvalidNumber, NonFinite, Number, NumberBuf},
     parse::{ParseError, ParseErrorKind, ParseOptions},
     raw_value::RawValue,
+    raw_view::RawView,
     redacted::Redacted,
     shape_error::{ShapeError, ShapeErrorKind},
     span::Span,

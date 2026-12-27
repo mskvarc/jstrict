@@ -4,6 +4,17 @@
 //! return it from a function.
 
 pub use crate::{
+    raw_view::{RawValueItems, RawValueMembers},
     value::{ArrayIntoIter, ObjectGetAll, ObjectIntoIter, ObjectIter, ObjectIterMut, ObjectKeys, ObjectValues, ObjectValuesMut},
-    value_ref::{ArrayRefIter, ObjectRefDuplicates, ObjectRefGetAll, ObjectRefIter, ObjectRefKeys, ObjectRefMembers, ObjectRefValues, ValueRefWalk},
+    value_ref::{
+        ArrayRefIter,
+        ObjectRefDuplicates,
+        ObjectRefGetAll,
+        ObjectRefIter,
+        ObjectRefKeys,
+        ObjectRefMembers,
+        ObjectRefValues,
+        ValueRefOneOrMany,
+        ValueRefWalk,
+    },
 };

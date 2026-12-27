@@ -3,7 +3,7 @@
 //! [`ValueRef`] is a reference to a node of a [`Document`] or to a [`Value`]. `view` takes it apart into the references
 //! of `array` and `object`, whose iterators are in `iter`. `walk` visits everything in a value. A `member` is a key and
 //! a value with their locations. `location` says where a value is in its source, and `lookup` finds members by key.
-//! `pointer` follows a JSON Pointer. `conversion` turns a reference into a Rust type or says why it can't, and `read`
+//! `pointer` follows a JSON Pointer, and `one_or_many` treats a value without brackets as a list of one. `conversion` turns a reference into a Rust type or says why it can't, and `read`
 //! does the lookup and the conversion in one step. `to_value` copies what's behind a reference into a value.
 
 mod array;
@@ -13,6 +13,7 @@ mod location;
 mod lookup;
 mod member;
 mod object;
+mod one_or_many;
 mod pointer;
 mod read;
 mod to_value;
@@ -25,6 +26,7 @@ pub use crate::value_ref::{
     iter::{ArrayRefIter, ObjectRefDuplicates, ObjectRefGetAll, ObjectRefIter, ObjectRefKeys, ObjectRefMembers, ObjectRefValues},
     member::Member,
     object::ObjectRef,
+    one_or_many::ValueRefOneOrMany,
     view::View,
     walk::ValueRefWalk,
 };

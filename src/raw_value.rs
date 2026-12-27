@@ -24,9 +24,10 @@ use core::{fmt, ptr};
 /// However you get one, it starts and ends with the value, with no whitespace around it. You can't make one from a text
 /// that isn't JSON.
 ///
-/// To look inside, use [`Document::parse(raw)`](crate::Document::parse). There's no `==`, because it could mean the
-/// same text or the same value. Compare [`as_str`](RawValue::as_str) for the text, and two documents or values for the
-/// meaning.
+/// To look inside, use [`view`](RawValue::view), which finds the items or members one by one, or
+/// [`Document::parse(raw)`](crate::Document::parse) if you need more than a few of them. There's no `==`, because it
+/// could mean the same text or the same value. Compare [`as_str`](RawValue::as_str) for the text, and use
+/// [`is_equivalent`](RawValue::is_equivalent) for the meaning.
 ///
 /// The check refuses what isn't JSON and nothing else, so duplicate keys and any depth of nesting get through. To
 /// refuse those, parse a document with [`ParseOptions`](crate::ParseOptions) and take the [`raw`](crate::ValueRef::raw)
@@ -99,7 +100,8 @@ impl RawValue {
 
     /// Returns the text of the value, as written.
     ///
-    /// To look inside, pass it to [`Value::parse`](crate::Value::parse) or [`Document::parse`](crate::Document::parse).
+    /// To look inside, use [`view`](RawValue::view), or pass it to [`Value::parse`](crate::Value::parse) or
+    /// [`Document::parse`](crate::Document::parse).
     ///
     /// ```
     /// use jstrict::{RawValue, Value};

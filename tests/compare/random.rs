@@ -2,7 +2,7 @@
 
 use std::env;
 
-use jstrict::{Object, Value, ValueRef, View};
+use jstrict::{Object, RawValue, Value, ValueRef, View};
 use jstrict_oracles::{
     equality,
     layout::{Layout, write},
@@ -130,5 +130,15 @@ fn sorted_keys_leave_an_equal_object() {
         sorted.sort_keys();
         assert!(sorted.keys().is_sorted());
         assert!(sorted == object && have_one_hash(&sorted, &Value::from(object)), "{left}");
+    });
+}
+
+#[test]
+fn two_texts_are_equivalent_if_their_values_are_equal() {
+    for_random_pairs(3, |left, right| {
+        let (one, other) = (value(left), value(right));
+        let [raw, other_raw] = [left, right].map(|text| RawValue::parse(text).unwrap());
+        assert_eq!(raw.is_equivalent(other_raw), one == other, "{left} and {right}");
+        assert_eq!(other_raw.is_equivalent(raw), one == other, "{left} and {right}");
     });
 }

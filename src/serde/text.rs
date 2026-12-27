@@ -32,6 +32,7 @@ pub(super) use crate::serde::text::stream::stream;
 use crate::{
     error::Error,
     number::float_text,
+    raw_value::RawValue,
     serde::{
         depth::Depth,
         error::NOT_DISPLAYED,
@@ -291,7 +292,7 @@ impl<'r, 'o> SerdeSerializer for TextSerializer<'r, 'o> {
                     ..TextSerializer::at(self.room, depth)
                 })?;
                 debug_assert!(
-                    self.room.text_from(start).is_none_or(|text| Value::parse(text).is_ok()),
+                    self.room.text_from(start).is_none_or(|text| RawValue::parse_bytes(text).is_ok()),
                     "a type of jstrict writes JSON"
                 );
                 Ok(())

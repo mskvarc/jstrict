@@ -20,6 +20,7 @@ mod hash;
 mod lockstep;
 mod nodes;
 mod plain;
+mod raw;
 mod side;
 #[cfg(test)]
 mod tests;
