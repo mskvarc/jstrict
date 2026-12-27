@@ -18,7 +18,10 @@ pub use crate::value::{
     object::{Object, ObjectGetAll, ObjectIntoIter, ObjectIter, ObjectIterMut, ObjectKeys, ObjectValues},
     str::Str,
 };
-pub(crate) use crate::value::{builder::ValueBuilder, object::Matches};
+pub(crate) use crate::value::{
+    builder::ValueBuilder,
+    object::{Matches, ObjectMembers},
+};
 
 use crate::{
     kind::Kind,

@@ -19,6 +19,35 @@ fn value((_, value): &(Str, Value)) -> &Value {
     value
 }
 
+/// Iterates over the members of an object as they're stored, in order.
+pub(crate) struct ObjectMembers<'a> {
+    /// The remaining members.
+    members: slice::Iter<'a, (Str, Value)>,
+}
+
+impl<'a> ObjectMembers<'a> {
+    /// Starts before the first of `members`.
+    pub(super) fn new(members: &'a [(Str, Value)]) -> ObjectMembers<'a> {
+        ObjectMembers { members: members.iter() }
+    }
+}
+
+impl<'a> Iterator for ObjectMembers<'a> {
+    type Item = (&'a Str, &'a Value);
+
+    #[inline]
+    fn next(&mut self) -> Option<(&'a Str, &'a Value)> {
+        self.members.next().map(|(key, value)| (key, value))
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.members.size_hint()
+    }
+}
+
+impl ExactSizeIterator for ObjectMembers<'_> {}
+
 /// Defines a borrowing iterator over the members of an object. Each one returns something from a member, at either end.
 macro_rules! member_iterator {
     ($(#[$doc:meta])* $name:ident gives $item:ty, by $part:path) => {

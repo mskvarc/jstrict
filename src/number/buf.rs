@@ -61,6 +61,12 @@ impl NumberBuf {
         debug_assert_eq!(grammar::measure(written.as_bytes()), Ok(written.len()), "{written:?} is no number");
         NumberBuf { text }
     }
+
+    /// Whether both numbers have the same text.
+    #[inline]
+    pub(crate) fn is_spelled_like(&self, other: &NumberBuf) -> bool {
+        self.text == other.text
+    }
 }
 
 impl Deref for NumberBuf {

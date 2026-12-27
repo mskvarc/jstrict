@@ -106,17 +106,22 @@ impl ShortText {
         usize::from(self.last.get().wrapping_sub(LENGTH)).min(SIZE)
     }
 
-    /// Returns the text as a `str`.
+    /// Returns all bytes, with the last one as it's stored.
+    #[expect(unsafe_code, reason = "the text goes over both fields")]
     #[inline]
-    fn as_str(&self) -> &str {
+    fn whole(&self) -> &[u8; SIZE] {
         const { assert!(size_of::<ShortText>() == SIZE, "a short text has bytes beside its fields") };
         let whole: *const [u8; SIZE] = ptr::from_ref(self).cast();
-        #[expect(unsafe_code, reason = "the text goes over both fields")]
         // SAFETY: the fields of a `ShortText` are `SIZE` bytes, because core gives `NonZero<u8>` the layout of `u8`. The assertion
         // says that there are no others, so all bytes are written, and `repr(C)` keeps them in order. An array of bytes has
         // the alignment 1. The pointer comes from a reference to all of `self`, which the result borrows.
-        let bytes = unsafe { &*whole };
-        let (text, _) = bytes.split_at(self.len());
+        unsafe { &*whole }
+    }
+
+    /// Returns the text as a `str`.
+    #[inline]
+    fn as_str(&self) -> &str {
+        let (text, _) = self.whole().split_at(self.len());
         #[expect(unsafe_code, reason = "a check takes longer than most of what is done with the text")]
         // SAFETY: `ShortText::part_of` made this value. It put a whole `str` in front, and stored its length so that `ShortText::len`
         // gives it back: `LENGTH` and the length, or a last byte of UTF-8, which is below `LENGTH`. The fields are private to
@@ -160,8 +165,15 @@ impl Default for InlineText {
 }
 
 impl PartialEq for InlineText {
+    /// A text that fits is always short, and the bytes after a short text are zeros. So two short texts are the same if
+    /// all their bytes are, and a short one never has the bytes of a long one.
+    #[inline]
     fn eq(&self, other: &InlineText) -> bool {
-        self.as_str() == other.as_str()
+        match (self, other) {
+            (InlineText::Inline(left), InlineText::Inline(right)) => left.whole() == right.whole(),
+            (InlineText::Boxed(left), InlineText::Boxed(right)) => left == right,
+            (InlineText::Inline(_), InlineText::Boxed(_)) | (InlineText::Boxed(_), InlineText::Inline(_)) => false,
+        }
     }
 }
 

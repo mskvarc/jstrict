@@ -9,7 +9,7 @@ mod lookup;
 mod members;
 
 pub use crate::value::object::iter::{ObjectGetAll, ObjectIntoIter, ObjectIter, ObjectIterMut, ObjectKeys, ObjectValues};
-pub(crate) use crate::value::object::members::Matches;
+pub(crate) use crate::value::object::{iter::ObjectMembers, members::Matches};
 
 use crate::{
     memory::NoMemory,
@@ -194,6 +194,12 @@ impl Object {
     #[must_use]
     pub fn iter_mut(&mut self) -> ObjectIterMut<'_> {
         ObjectIterMut::new(self.members.as_mut_slice())
+    }
+
+    /// Iterates over the members as they're stored, in order.
+    #[inline]
+    pub(crate) fn members(&self) -> ObjectMembers<'_> {
+        ObjectMembers::new(self.members.as_slice())
     }
 
     /// The object with the members of `list`, in order. Fails if the allocation of its index does.
