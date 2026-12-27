@@ -54,6 +54,15 @@ impl PlainInteger {
     }
 }
 
+/// What another format gets or gives for a number that no Rust number stands for exactly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Decimals {
+    /// Nothing. It's an error.
+    Exact,
+    /// The nearest `f64`, because the caller has asked for it with [`Rounded`](crate::Rounded).
+    Rounded,
+}
+
 /// The message for a number that no Rust number can represent.
 #[derive(Debug)]
 pub(super) struct NoPlainNumber<'a>(pub(super) &'a Number);

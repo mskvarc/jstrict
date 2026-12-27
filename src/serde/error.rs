@@ -148,7 +148,7 @@ impl fmt::Display for FoundInJson<'_> {
             Unexpected::Unit | Unexpected::Option => f.write_str("null"),
             // JSON has no newtype structs, so this is a number whose text is in a buffer.
             Unexpected::NewtypeStruct => f.write_str(
-                "a number that no f64 and no integer of 64 bits stands for (behind `flatten` and in an untagged enum a type cannot ask for a rounded one)",
+                "a number that no f64 and no integer of 64 bits stands for (behind `flatten` and in an untagged enum only `Deserializer::rounded` gives a rounded one)",
             ),
             Unexpected::Enum
             | Unexpected::UnitVariant

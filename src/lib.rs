@@ -192,6 +192,7 @@ pub use crate::serde::to_writer;
 #[cfg(feature = "serde")]
 pub use crate::serde::{
     Deserializer,
+    Rounded,
     SerializeArray,
     SerializeObject,
     Serializer,

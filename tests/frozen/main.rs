@@ -21,5 +21,7 @@ mod raw_views;
 mod reading_tokens;
 mod redacted_errors;
 #[cfg(feature = "serde")]
+mod rounded_numbers;
+#[cfg(feature = "serde")]
 mod through_serde;
 mod writing;

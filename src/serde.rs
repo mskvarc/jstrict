@@ -8,7 +8,7 @@
 //! If both sides are jstrict, numbers and containers keep their text. `recognition` finds out whether the other side is
 //! jstrict, and `json_text` is how the text gets across. `buffer` gets the text of a number through a buffer of serde,
 //! in both directions, and `raw_value` is for a type that keeps the text of any value. `plain_number` is what any other
-//! format gets for a number. `depth` counts the levels wherever serde goes through them one by one, and `capacity`
+//! format gets for a number, and `rounded` is for a type that lets it have the nearest one. `depth` counts the levels wherever serde goes through them one by one, and `capacity`
 //! limits what a type can ask for in advance.
 
 mod buffer;
@@ -22,12 +22,14 @@ mod map_error;
 mod plain_number;
 mod raw_value;
 mod recognition;
+mod rounded;
 mod serialize;
 mod serializer;
 mod text;
 
 pub use crate::serde::{
     deserializer::Deserializer,
+    rounded::Rounded,
     serializer::{SerializeArray, SerializeObject, Serializer},
 };
 

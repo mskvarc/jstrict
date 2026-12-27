@@ -27,6 +27,7 @@ mod raw_types;
 mod raw_values;
 mod reading;
 mod recognition;
+mod rounded;
 mod through_a_value;
 mod vectors;
 mod wrappers;

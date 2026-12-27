@@ -16,6 +16,7 @@ use crate::{
         capacity::capacity,
         depth::Depth,
         json_text,
+        plain_number::Decimals,
         recognition::{Peer, is_own_error},
     },
     value::{Array, Object, Str, Value},
@@ -33,8 +34,14 @@ use serde_core::{
 /// same key.
 const MAPS_OF_SERDE_JSON: &str = "$serde_json::private::";
 
+/// The key of such a map for a number, whose text is the value.
+const NUMBER_OF_SERDE_JSON: &str = "$serde_json::private::Number";
+
 /// The error for a number that may differ from the one in the document.
-const MAY_BE_ROUNDED: &str = "a number that another text format has read may be rounded, so read the JSON text with jstrict";
+const MAY_BE_ROUNDED: &str = "a number that another text format has read may be rounded, so read the JSON text with jstrict or ask for a `Rounded`";
+
+/// The error for an object with such a key, where rounded numbers are fine.
+const KEY_OF_SERDE_JSON: &str = "an object has a key that starts with `$serde_json::private::`, which `serde_json` keeps for itself";
 
 /// The start of the key in the map that toml hands over instead of a date.
 const DATE_OF_TOML: &str = "$__toml_private_";
@@ -47,22 +54,28 @@ const NO_DATE: &str = "a date of TOML is no JSON value, so read it into a type t
 
 impl<'de> Deserialize<'de> for Value {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Value, D::Error> {
-        Part::new(Depth::of_a_value(), json_text::NAME).deserialize(deserializer)
+        Part::whole(json_text::NAME, Decimals::Exact).deserialize(deserializer)
     }
 }
 
 /// A value that hasn't been read yet.
-struct Part {
+pub(super) struct Part {
     /// How many containers are around it.
     depth: Depth,
     /// The name that tells jstrict what to hand over.
     name: &'static str,
+    /// Whether another text format may have rounded a decimal.
+    decimals: Decimals,
 }
 
 impl Part {
-    /// A value at `depth` that asks jstrict for its content by `name`.
-    const fn new(depth: Depth, name: &'static str) -> Part {
-        Part { depth, name }
+    /// A whole value that asks jstrict for its content by `name`.
+    pub(super) const fn whole(name: &'static str, decimals: Decimals) -> Part {
+        Part {
+            depth: Depth::of_a_value(),
+            name,
+            decimals,
+        }
     }
 }
 
@@ -71,7 +84,11 @@ impl<'de> DeserializeSeed<'de> for Part {
 
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Value, D::Error> {
         let peer = Peer::of(|| deserializer.is_human_readable());
-        let visitor = PartVisitor { depth: self.depth, peer };
+        let visitor = PartVisitor {
+            depth: self.depth,
+            decimals: self.decimals,
+            peer,
+        };
         match peer {
             Peer::Jstrict => deserializer.deserialize_newtype_struct(self.name, visitor),
             Peer::Text | Peer::Binary => deserializer.deserialize_any(visitor),
@@ -83,6 +100,8 @@ impl<'de> DeserializeSeed<'de> for Part {
 struct PartVisitor {
     /// How many containers are around the value.
     depth: Depth,
+    /// Whether another text format may have rounded a decimal.
+    decimals: Decimals,
     /// Where the value comes from.
     peer: Peer,
 }
@@ -95,7 +114,7 @@ impl PartVisitor {
 
     /// Returns the value for a float, or an error if another text format may have rounded it.
     fn float<E: Error>(&self, number: Result<Value, NonFinite>) -> Result<Value, E> {
-        if self.is_from_another_text::<E>() {
+        if self.decimals == Decimals::Exact && self.is_from_another_text::<E>() {
             return Err(E::custom(MAY_BE_ROUNDED));
         }
         number.map_err(E::custom)
@@ -110,7 +129,12 @@ impl PartVisitor {
     /// Returns a function that makes the [`Part`] for each item or member of a container at this depth.
     fn parts<E: Error>(&self) -> Result<impl Fn() -> Part, E> {
         let depth = self.depth.deeper().map_err(E::custom)?;
-        Ok(move || Part::new(depth, json_text::NAME))
+        let decimals = self.decimals;
+        Ok(move || Part {
+            depth,
+            name: json_text::NAME,
+            decimals,
+        })
     }
 }
 
@@ -200,12 +224,20 @@ impl<'de> Visitor<'de> for PartVisitor {
             let text = buffer::read_text(&mut members)?.ok_or_else(|| A::Error::custom(NULL_KEY))?;
             return text.parse::<NumberBuf>().map(Value::from).map_err(A::Error::custom);
         }
+        let asks_to_round = self.decimals == Decimals::Rounded && self.is_from_another_text::<A::Error>();
+        if asks_to_round && matches!(&next, Some(Some(key)) if *key == NUMBER_OF_SERDE_JSON) {
+            // The number doesn't count as a level. An object can only pass for one if it has nothing else in it.
+            let text: String = members.next_value()?;
+            let number = text.parse::<NumberBuf>().map_err(|_| A::Error::custom(KEY_OF_SERDE_JSON))?;
+            let is_alone = next_key(&mut members)?.is_none();
+            return is_alone.then(|| number.into()).ok_or_else(|| A::Error::custom(KEY_OF_SERDE_JSON));
+        }
         let part = self.parts()?;
         let mut object = Object::with_capacity(capacity(members.size_hint()));
         while let Some(key) = next {
             let key = key.ok_or_else(|| A::Error::custom(NULL_KEY))?;
             if key.starts_with('$') && self.is_from_another_text::<A::Error>() {
-                refuse_private(&key).map_err(A::Error::custom)?;
+                refuse_private(&key, self.decimals).map_err(A::Error::custom)?;
             }
             object.push(key, members.next_value_seed(part())?);
             next = next_key(&mut members)?;
@@ -215,9 +247,12 @@ impl<'de> Visitor<'de> for PartVisitor {
 }
 
 /// Fails if `key` belongs to a map that another crate hands over for something that isn't an object.
-fn refuse_private(key: &str) -> Result<(), &'static str> {
+fn refuse_private(key: &str, decimals: Decimals) -> Result<(), &'static str> {
     if key.starts_with(MAPS_OF_SERDE_JSON) {
-        Err(MAY_BE_ROUNDED)
+        Err(match decimals {
+            Decimals::Exact => MAY_BE_ROUNDED,
+            Decimals::Rounded => KEY_OF_SERDE_JSON,
+        })
     } else if key.starts_with(DATE_OF_TOML) {
         Err(NO_DATE)
     } else {
@@ -227,7 +262,7 @@ fn refuse_private(key: &str) -> Result<(), &'static str> {
 
 impl<'de> Deserialize<'de> for NumberBuf {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<NumberBuf, D::Error> {
-        let value = Part::new(Depth::of_a_value(), json_text::NUMBER_NAME).deserialize(deserializer)?;
+        let value = Part::whole(json_text::NUMBER_NAME, Decimals::Exact).deserialize(deserializer)?;
         NumberBuf::try_from(value).map_err(D::Error::custom)
     }
 }
