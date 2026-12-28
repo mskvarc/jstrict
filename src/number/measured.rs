@@ -122,6 +122,16 @@ impl<'a> Measured<'a> {
         })
     }
 
+    /// Returns the same for a number that [`of`](Measured::of) has measured and that is probably long enough for one load.
+    #[inline(always)]
+    pub(super) fn decimal_of_long(self) -> Option<Decimal> {
+        // Eight digits before the point can be the first of more.
+        if self.whole > 7 {
+            return None;
+        }
+        self.decimal_at_once().or_else(|| self.decimal())
+    }
+
     /// Returns the number as a decimal, or `None` if it has more than seven digits before the point or more than 19 in all.
     #[inline(always)]
     pub(super) fn decimal(self) -> Option<Decimal> {

@@ -24,6 +24,9 @@ use zmij::{Buffer, Float};
 /// balance it out.
 const LONGEST_AS_WRITTEN: usize = 0x8000;
 
+/// The length from which on a number without a sign has the bytes that [`Measured::decimal_at_once`] loads.
+const LONG: usize = 16;
+
 /// From this exponent on, `0.DIGITS` is past the range of an `f64`. With the same exponent below zero, the number is
 /// nearest to zero.
 const PAST_THE_RANGE: isize = 400;
@@ -148,7 +151,19 @@ impl Nearest for f32 {
 /// The float nearest to `number`, which is infinite if the number is past the range of the type.
 #[inline]
 fn nearest<F: Binary + FromStr + PartialEq>(number: &Number) -> Option<F> {
+    if number.as_str().len() >= LONG {
+        return nearest_to_long(number);
+    }
     match Decimal::of_short(number) {
+        Some(decimal) => Some(decimal.nearest()),
+        None => nearest_to_any(number),
+    }
+}
+
+/// The float nearest to a `number` with at least [`LONG`] bytes. One load takes all its digits behind the point.
+#[inline(never)]
+fn nearest_to_long<F: Binary + FromStr + PartialEq>(number: &Number) -> Option<F> {
+    match Measured::of(number.as_str().as_bytes()).and_then(Measured::decimal_of_long) {
         Some(decimal) => Some(decimal.nearest()),
         None => nearest_to_any(number),
     }
