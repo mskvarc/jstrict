@@ -248,6 +248,12 @@ impl Object {
         }
     }
 
+    /// Whether both objects have the same members in the same place.
+    #[inline]
+    pub(crate) fn is_same_place(&self, other: &Object) -> bool {
+        self.list().is_same_place(other.list())
+    }
+
     /// Moves the members out of their block, as `Members::leave_block` does.
     ///
     /// # Safety

@@ -239,6 +239,12 @@ impl Array {
         }
     }
 
+    /// Whether both arrays have the same items in the same place.
+    #[inline]
+    pub(crate) fn is_same_place(&self, other: &Array) -> bool {
+        self.items.is_same_place(&other.items)
+    }
+
     /// Moves the items out of their block, as `List::leave_block` does.
     ///
     /// # Safety

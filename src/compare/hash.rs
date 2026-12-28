@@ -9,7 +9,10 @@
 //! is random, nobody can work out a flood of objects with equal hashes in advance. If it's fixed, a value has the same
 //! hash in every run, as a string does.
 
-use crate::value_ref::{ArrayRef, ArrayRefIter, ObjectRef, ObjectRefIter, ValueRef, View};
+use crate::{
+    compare::side::{Part, Side},
+    value_ref::ValueRef,
+};
 use alloc::vec::Vec;
 use core::{
     hash::{BuildHasher, Hash, Hasher},
@@ -47,22 +50,30 @@ impl Secret {
 
 /// Hashes a value. Equal values write the same to `state`.
 pub(super) fn hash(value: ValueRef<'_>, state: &mut impl Hasher) {
+    match Part::of_a_value(value) {
+        Some(value) => hash_part(value, state),
+        None => hash_part(value.part(), state),
+    }
+}
+
+/// Hashes a value that has been taken apart.
+fn hash_part<'a, S: Side<'a>>(value: Part<'a, S>, state: &mut impl Hasher) {
     let mut secret = None;
-    let mut open: Vec<ArrayRefIter<'_>> = Vec::new();
+    let mut open: Vec<S::Items> = Vec::new();
     let mut next = value;
     loop {
         match hash_outside(next, state) {
             Inside::Nothing => {}
-            Inside::Items(array) => open.push(array.iter()),
-            Inside::Members(object) => {
+            Inside::Items(items) => open.push(items),
+            Inside::Members(members) => {
                 let secret = secret.get_or_insert_with(|| Secret::of(state));
-                state.write_u64(hash_of_members(object, secret));
+                state.write_u64(hash_of_members::<S>(members, secret));
             }
         }
         next = loop {
             let Some(items) = open.last_mut() else { return };
             match items.next() {
-                Some(item) => break item,
+                Some(item) => break item.part(),
                 None => {
                     open.pop();
                 }
@@ -72,49 +83,50 @@ pub(super) fn hash(value: ValueRef<'_>, state: &mut impl Hasher) {
 }
 
 /// The parts of a value that still have to be hashed.
-enum Inside<'a> {
+enum Inside<'a, S: Side<'a>> {
     /// No parts.
     Nothing,
     /// The items of an array.
-    Items(ArrayRef<'a>),
+    Items(S::Items),
     /// The members of an object.
-    Members(ObjectRef<'a>),
+    Members(S::Members),
 }
 
 /// Hashes everything about a value except its parts, and returns those.
-fn hash_outside<'a>(value: ValueRef<'a>, state: &mut impl Hasher) -> Inside<'a> {
+#[inline]
+fn hash_outside<'a, S: Side<'a>>(value: Part<'a, S>, state: &mut impl Hasher) -> Inside<'a, S> {
     // The numbers tell the kinds apart. Because the lengths are written too, what one value writes is never the start
     // of what another one writes.
-    match value.view() {
-        View::Null => state.write_u8(1),
-        View::Bool(false) => state.write_u8(2),
-        View::Bool(true) => state.write_u8(3),
-        View::Number(number) => {
+    match value {
+        Part::Null => state.write_u8(1),
+        Part::Bool(false) => state.write_u8(2),
+        Part::Bool(true) => state.write_u8(3),
+        Part::Number(number) => {
             state.write_u8(4);
             number.hash(state);
         }
-        View::String(string) => {
+        Part::String(string) => {
             state.write_u8(5);
             string.hash(state);
         }
-        View::Array(array) => {
+        Part::Array(items) => {
             state.write_u8(6);
-            state.write_usize(array.len());
-            return Inside::Items(array);
+            state.write_usize(items.len());
+            return Inside::Items(items);
         }
-        View::Object(object) => {
+        Part::Object(_, members) => {
             state.write_u8(7);
-            state.write_usize(object.len());
-            return Inside::Members(object);
+            state.write_usize(members.len());
+            return Inside::Members(members);
         }
     }
     Inside::Nothing
 }
 
 /// An object, or a container inside one, while its hash is being computed.
-struct Open<'a, 's> {
+struct Open<'a, 's, S: Side<'a>> {
     /// The remaining parts.
-    parts: Parts<'a>,
+    parts: Parts<'a, S>,
     /// The hash so far of the items of an array, or of the current member of an object.
     state: FoldHasher<'s>,
     /// The sum of the hashes of the members that came before the current one.
@@ -122,16 +134,16 @@ struct Open<'a, 's> {
 }
 
 /// The remaining parts of a container.
-enum Parts<'a> {
+enum Parts<'a, S: Side<'a>> {
     /// The items of an array.
-    Items(ArrayRefIter<'a>),
+    Items(S::Items),
     /// The members of an object.
-    Members(ObjectRefIter<'a>),
+    Members(S::Members),
 }
 
-impl<'a, 's> Open<'a, 's> {
+impl<'a, 's, S: Side<'a>> Open<'a, 's, S> {
     /// Starts on a container of which nothing has been hashed yet.
-    fn new(parts: Parts<'a>, secret: &'s Secret) -> Open<'a, 's> {
+    fn new(parts: Parts<'a, S>, secret: &'s Secret) -> Open<'a, 's, S> {
         Open {
             parts,
             state: secret.hasher(),
@@ -140,7 +152,8 @@ impl<'a, 's> Open<'a, 's> {
     }
 
     /// Returns the next item, or hashes the key of the next member and returns its value.
-    fn next(&mut self, secret: &'s Secret) -> Option<ValueRef<'a>> {
+    #[inline]
+    fn next(&mut self, secret: &'s Secret) -> Option<S> {
         match &mut self.parts {
             Parts::Items(items) => items.next(),
             Parts::Members(members) => {
@@ -160,8 +173,8 @@ impl<'a, 's> Open<'a, 's> {
 }
 
 /// Returns the hash of the members of an object, which doesn't depend on their order.
-fn hash_of_members(object: ObjectRef<'_>, secret: &Secret) -> u64 {
-    let mut current = Open::new(Parts::Members(object.iter()), secret);
+fn hash_of_members<'a, S: Side<'a>>(members: S::Members, secret: &Secret) -> u64 {
+    let mut current: Open<'a, '_, S> = Open::new(Parts::Members(members), secret);
     let mut around = Vec::new();
     loop {
         let Some(value) = current.next(secret) else {
@@ -171,10 +184,10 @@ fn hash_of_members(object: ObjectRef<'_>, secret: &Secret) -> u64 {
             current.state.write_u64(hash);
             continue;
         };
-        let parts = match hash_outside(value, &mut current.state) {
+        let parts = match hash_outside(value.part(), &mut current.state) {
             Inside::Nothing => continue,
-            Inside::Items(array) => Parts::Items(array.iter()),
-            Inside::Members(object) => Parts::Members(object.iter()),
+            Inside::Items(items) => Parts::Items(items),
+            Inside::Members(members) => Parts::Members(members),
         };
         around.push(mem::replace(&mut current, Open::new(parts, secret)));
     }

@@ -212,6 +212,13 @@ impl<T: Part, L: Length> List<T, L> {
         unsafe { slice::from_raw_parts(self.items.as_ptr(), self.len()) }
     }
 
+    /// Whether both lists have the same parts in the same place, as a list and its copy have until one of them is changed.
+    /// This holds for two new lists without parts too.
+    #[inline]
+    pub(super) fn is_same_place(&self, other: &List<T, L>) -> bool {
+        self.items == other.items && self.len() == other.len()
+    }
+
     /// Returns the parts for changes, and thaws the list for that.
     #[expect(unsafe_code, reason = "the parts are behind a pointer")]
     #[inline]

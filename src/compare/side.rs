@@ -1,4 +1,4 @@
-//! One of the two values in a walk side by side.
+//! A value in a walk, such as one of the two that go side by side.
 //!
 //! A [`ValueRef`] refers either to a [`Value`] or to a node of a document, and a walk has to ask which one it is for
 //! every part. All parts of a [`Value`] are values too, so the walk is also compiled for those alone, where there's
@@ -12,14 +12,14 @@ use crate::{
     value::{Matches, Object, ObjectMembers, Str, Value},
     value_ref::{ArrayRefIter, ObjectRef, ObjectRefIter, Target, ValueRef, View},
 };
-use core::slice;
+use core::{hash::Hash, slice};
 
 /// A value whose parts have the same type as the value itself.
 pub(super) trait Side<'a>: Copy {
     /// A string or a key.
-    type Text: Copy;
+    type Text: Copy + Hash;
     /// A number.
-    type Number: Copy;
+    type Number: Copy + Hash;
     /// Iterates over the items of an array.
     type Items: ExactSizeIterator<Item = Self>;
     /// A reference to an object.
@@ -30,8 +30,8 @@ pub(super) trait Side<'a>: Copy {
     /// Takes the value apart.
     fn part(self) -> Part<'a, Self>;
 
-    /// Whether both values have no parts and are spelled alike, which settles nearly every pair without a call. If not,
-    /// they can still be the same.
+    /// Whether both values are spelled alike and have no parts, or have the same ones in the same place. That settles
+    /// nearly every pair without a call. If not, they can still be the same.
     fn is_same_leaf(self, other: Self) -> bool;
 
     /// Looks up the members of `object` with the key `key`.
@@ -102,6 +102,8 @@ impl<'a> Side<'a> for &'a Value {
             (Value::Number(left), Value::Number(right)) => left.is_spelled_like(right),
             (Value::Bool(left), Value::Bool(right)) => left == right,
             (Value::Null, Value::Null) => true,
+            (Value::Array(left), Value::Array(right)) => left.is_same_place(right),
+            (Value::Object(left), Value::Object(right)) => left.is_same_place(right),
             (Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) | Value::Object(_), _) => false,
         }
     }
