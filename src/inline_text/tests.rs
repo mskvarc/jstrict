@@ -1,20 +1,17 @@
 //! Texts of every length around the limit, and those whose bytes look like the mark behind a shorter one.
 
-use crate::inline_text::{InlineText, LENGTH, SIZE};
+use crate::inline_text::{InlineText, LENGTH, SIZE, Text};
 use alloc::{boxed::Box, format, string::String, vec::Vec};
 use core::ops::Range;
 
 /// Whether the text is in the value itself and not in an allocation.
 fn is_inline(text: &InlineText) -> bool {
-    match text {
-        InlineText::Inline(_) => true,
-        InlineText::Boxed(_) => false,
-    }
+    !text.is_long()
 }
 
-/// The part of `source` at `range`. There is always memory for it here.
+/// The part of `source` at `range`.
 fn part_of(source: &str, range: Range<usize>) -> InlineText {
-    InlineText::part_of(source, range).unwrap()
+    InlineText::short(Text::part_of(source, range.clone()).unwrap()).unwrap_or_else(|| source.get(range).unwrap().into())
 }
 
 /// The text from each constructor. The last ones are cut out of a longer text that goes on behind them, with nothing
@@ -53,7 +50,7 @@ fn texts(length: usize) -> Vec<String> {
 #[test]
 fn an_inline_text_takes_three_words() {
     assert_eq!(size_of::<InlineText>(), SIZE);
-    assert_eq!(size_of::<InlineText>(), size_of::<Vec<u8>>());
+    assert_eq!(size_of::<InlineText>(), size_of::<[usize; 2]>() + 8);
 }
 
 #[test]
@@ -115,11 +112,14 @@ fn a_short_text_holds_no_byte_of_its_neighbours() {
             .into_iter()
             .chain(source.find(&text).map(|start| part_of(source, start..start + text.len())))
         {
-            let InlineText::Inline(block) = kept else { panic!("{text:?} is not inline") };
-            let (own, behind) = block.bytes.split_at(text.len());
+            assert!(is_inline(&kept), "{text:?} is not inline");
+            let words = [kept.text.addr().to_ne_bytes(), kept.owner.addr().to_ne_bytes()].concat();
+            let block = [&words[..], &kept.tail.to_ne_bytes()].concat();
+            let (own, behind) = block.split_at(text.len());
+            let (last, behind) = behind.split_last().unwrap();
             assert_eq!(own, text.as_bytes());
             assert!(behind.iter().all(|&byte| byte == 0), "{behind:?} stands behind {text:?}");
-            assert_eq!(usize::from(block.last.get() - LENGTH), text.len());
+            assert_eq!(usize::from(last - LENGTH), text.len());
         }
     }
 }

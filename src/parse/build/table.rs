@@ -4,6 +4,7 @@
 
 use crate::{
     document::{Decoded, NONE, NodeKind, TableBuilder},
+    inline_text::Text,
     kind::Container,
     memory::NoMemory,
     parse::build::{Build, Innermost, Refusal},
@@ -23,12 +24,12 @@ impl Build for TableBuilder {
     }
 
     #[inline]
-    fn number(&mut self, start: usize, end: usize) -> Result<(), NoMemory> {
+    fn number(&mut self, _text: Text<'_>, start: usize, end: usize) -> Result<(), NoMemory> {
         self.add(NodeKind::Number, 0, start, end)
     }
 
     #[inline]
-    fn string(&mut self, start: usize, end: usize) -> Result<(), NoMemory> {
+    fn string(&mut self, _text: Text<'_>, start: usize, end: usize) -> Result<(), NoMemory> {
         self.add(NodeKind::String, 0, start, end)
     }
 
@@ -38,7 +39,7 @@ impl Build for TableBuilder {
     }
 
     #[inline]
-    fn key(&mut self, start: usize, end: usize) -> Result<(), NoMemory> {
+    fn key(&mut self, _text: Text<'_>, start: usize, end: usize) -> Result<(), NoMemory> {
         self.add(NodeKind::Key, 0, start, end)
     }
 

@@ -33,6 +33,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "edits"
+path = "fuzz_targets/edits.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "equality"
 path = "fuzz_targets/equality.rs"
 test = false

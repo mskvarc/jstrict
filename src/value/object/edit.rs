@@ -220,8 +220,8 @@ impl Object {
             self.len() - 1
         });
         #[expect(clippy::indexing_slicing, reason = "`index` was found among the members or is that of the last one")]
-        let (_, value) = &mut self.members.as_mut_slice()[index];
-        value
+        let member = &mut self.members.as_mut_slice()[index];
+        &mut member.value
     }
 
     /// Keeps the members for which `keep` returns true, in order, and drops the rest.

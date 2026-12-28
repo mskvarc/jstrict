@@ -51,6 +51,10 @@ jobs:
           - name: armv7
             args: --all-features --lib --target armv7-unknown-linux-gnueabihf
             target: armv7-unknown-linux-gnueabihf
+          # Without an instruction that changes a number in memory in one step, a value keeps no block.
+          - name: thumbv6m
+            args: --no-default-features --features serde --lib --target thumbv6m-none-eabi
+            target: thumbv6m-none-eabi
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install pinned toolchain

@@ -28,6 +28,7 @@ use core::{marker::PhantomData, ptr::NonNull};
 
 mod escape;
 mod number;
+mod text;
 
 /// How many words of a string are read before the blocks, where the first bytes are read in words.
 const WORDS: usize = 3;

@@ -28,7 +28,7 @@ use crate::{
         at_best_level,
         level::{Level, Task},
     },
-    value::Value,
+    value::{Room, Value},
     value_ref::value_of_nodes,
 };
 use alloc::{string::String, vec::Vec};
@@ -64,7 +64,8 @@ pub(super) fn read_value(bytes: &[u8], limits: Limits) -> Result<Value, ParseErr
         return value_of_nodes(text.text(), &table, ROOT).map_err(|NoMemory| no_memory_behind(text.text(), limits));
     }
     let text = copy_checked(bytes, limits)?;
-    let mut value = ValueOfText::new(text.text());
+    let mut room = Room::new();
+    let mut value = ValueOfText::new(text.text().as_bytes(), &mut room);
     let end = at_best_level(Parse {
         text: &text,
         limits,

@@ -5,6 +5,7 @@
 
 use crate::{
     document::Decoded,
+    inline_text::Text,
     kind::Container,
     memory::{self, NoMemory},
     parse::build::{Build, Innermost, Refusal},
@@ -62,12 +63,12 @@ impl Build for Check {
     }
 
     #[inline]
-    fn number(&mut self, _start: usize, _end: usize) -> Result<(), NoMemory> {
+    fn number(&mut self, _text: Text<'_>, _start: usize, _end: usize) -> Result<(), NoMemory> {
         Ok(())
     }
 
     #[inline]
-    fn string(&mut self, _start: usize, _end: usize) -> Result<(), NoMemory> {
+    fn string(&mut self, _text: Text<'_>, _start: usize, _end: usize) -> Result<(), NoMemory> {
         Ok(())
     }
 
@@ -77,7 +78,7 @@ impl Build for Check {
     }
 
     #[inline]
-    fn key(&mut self, _start: usize, _end: usize) -> Result<(), NoMemory> {
+    fn key(&mut self, _text: Text<'_>, _start: usize, _end: usize) -> Result<(), NoMemory> {
         Ok(())
     }
 

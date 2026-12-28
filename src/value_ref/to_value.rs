@@ -2,9 +2,10 @@
 
 use crate::{
     document::{Document, NodeKind, Table, unquoted},
+    inline_text::Text,
+    kind::Container,
     memory::{self, NoMemory},
-    number::NumberBuf,
-    value::{Str, Value, ValueBuilder},
+    value::{Room, Value, ValueBuilder},
     value_ref::{ArrayRef, ObjectRef, Target, ValueRef},
 };
 use alloc::vec::Vec;
@@ -69,36 +70,37 @@ impl From<ValueRef<'_>> for Value {
 /// The value at the node `root` with everything in it. The nodes belong to the text `source`. Fails if an allocation
 /// does.
 pub(crate) fn value_of_nodes(source: &str, table: &Table, root: u32) -> Result<Value, NoMemory> {
-    let length = table.node(root).map_or(0, |root| root.span().range().len());
-    let mut value = ValueBuilder::new(length);
+    let range = table.node(root).map_or(0..0, |root| root.span().range());
+    let first = range.start;
+    let text = source.as_bytes().get(range).unwrap_or_default();
+    let mut space = Room::new();
+    let mut value = ValueBuilder::for_text(text, &mut space);
     // For each open container, the number of the node after it.
     let mut ends = Vec::new();
     for (number, node) in table.subtree(root) {
         let (start, end) = (node.start as usize, node.end as usize);
-        let decoded = || {
-            let text = table.text(source, node).ok_or(NoMemory)?;
-            Str::part_of(text, 0..text.len())
-        };
+        let part = |range| Text::part_of(source, range).ok_or(NoMemory);
+        let decoded = || table.text(source, node).map(Text::Alone).ok_or(NoMemory);
         match node.kind() {
-            NodeKind::Null => value.value(Value::Null)?,
-            NodeKind::False => value.value(Value::Bool(false))?,
-            NodeKind::True => value.value(Value::Bool(true))?,
-            NodeKind::Number => value.value(Value::Number(NumberBuf::part_of(source, start..end)?))?,
-            NodeKind::String => value.value(Value::String(Str::part_of(source, unquoted(start, end))?))?,
-            NodeKind::EscapedString => value.value(Value::String(decoded()?))?,
-            NodeKind::Key => value.key(Str::part_of(source, unquoted(start, end))?)?,
-            NodeKind::EscapedKey => value.key(decoded()?)?,
+            NodeKind::Null => value.null(end - first)?,
+            NodeKind::False => value.bool(false, end - first)?,
+            NodeKind::True => value.bool(true, end - first)?,
+            NodeKind::Number => value.number(part(start..end)?, end - first)?,
+            NodeKind::String => value.string(part(unquoted(start, end))?, end - first)?,
+            NodeKind::EscapedString => value.string(decoded()?, end - first)?,
+            NodeKind::Key => value.key(part(unquoted(start, end))?, end - first)?,
+            NodeKind::EscapedKey => value.key(decoded()?, end - first)?,
             NodeKind::Array => {
-                value.open_array()?;
+                value.open(Container::Array, start - first)?;
                 memory::push(&mut ends, node.after(number))?;
             }
             NodeKind::Object => {
-                value.open_object()?;
+                value.open(Container::Object, start - first)?;
                 memory::push(&mut ends, node.after(number))?;
             }
         }
         while ends.pop_if(|end| *end == number + 1).is_some() {
-            value.close()?;
+            value.close(end - first)?;
         }
     }
     value.finish().ok_or(NoMemory)

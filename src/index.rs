@@ -13,10 +13,11 @@
 
 mod gaps;
 mod rings;
+mod slot;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use crate::index::gaps::remove_positions;
+pub(crate) use crate::index::{gaps::remove_positions, slot::IndexSlot};
 
 use crate::{index::rings::Rings, memory::NoMemory, same_text::is_same};
 use core::hash::{BuildHasher, Hasher};
@@ -76,35 +77,17 @@ impl Index {
     }
 
     /// Builds the index over `keys`, in the order of the members. `key_of` returns the same keys by their positions.
-    ///
-    /// # Panics
-    ///
-    /// Panics if there are more than `u32::MAX` keys.
-    pub(crate) fn new<'k>(keys: impl ExactSizeIterator<Item = &'k str>, key_of: impl Fn(usize) -> Option<&'k str>) -> Index {
-        // If there's no memory for all of them at once, each push asks again, and if that fails too, the program ends
-        // as it does with a `Vec`.
-        let mut index = Index::with_room(keys.len()).unwrap_or_else(|NoMemory| Index::over_nothing(Rings::default()));
-        index.extend(keys, key_of);
-        index
-    }
-
-    /// Builds the index over `keys`, in the order of the members. `key_of` returns the same keys by their positions.
     /// Fails if there's no memory for it.
     ///
     /// # Panics
     ///
     /// Panics if there are more than `u32::MAX` keys.
-    pub(crate) fn try_new<'k>(keys: impl ExactSizeIterator<Item = &'k str>, key_of: impl Fn(usize) -> Option<&'k str>) -> Result<Index, NoMemory> {
+    pub(crate) fn new<'k>(keys: impl ExactSizeIterator<Item = &'k str>, key_of: impl Fn(usize) -> Option<&'k str>) -> Result<Index, NoMemory> {
         let mut index = Index::with_room(keys.len())?;
-        index.extend(keys, key_of);
-        Ok(index)
-    }
-
-    /// Adds members with these `keys` after all the others.
-    fn extend<'k>(&mut self, keys: impl Iterator<Item = &'k str>, key_of: impl Fn(usize) -> Option<&'k str>) {
         for key in keys {
-            self.push(key, &key_of);
+            index.push(key, &key_of);
         }
+        Ok(index)
     }
 
     /// Returns the positions of the first and the last member with the key, or `None` if there isn't one.

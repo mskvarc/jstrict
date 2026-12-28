@@ -1,64 +1,71 @@
 //! The storage of an object.
 
+mod find;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use crate::value::object::members::find::Matches;
+
 use crate::{
-    index::{Index, remove_positions},
-    memory::{Block, NoMemory},
-    same_text::is_same,
-    value::{Str, Value, nesting},
+    block::Block,
+    index::{Index, IndexSlot, remove_positions},
+    memory::{self, NoMemory},
+    value::{
+        Str,
+        Value,
+        list::{Lent, List, Parts},
+        object::{
+            member::{Count, Member},
+            members::find::key_in,
+        },
+    },
 };
-use alloc::vec::Vec;
-use core::{iter, mem, slice};
+use alloc::{boxed::Box, vec::Vec};
+use core::{
+    mem,
+    ptr::{self, NonNull},
+    slice,
+};
 
 /// How many members an object needs to get an index.
 ///
 /// From about this many members on, reading every key once is less work with an index than with a scan for each key,
 /// even counting the work to build the index. With fewer members the scans win, and most objects are read less often
 /// than that anyway.
-const OBJECT_INDEXED_FROM: usize = 48;
+pub(crate) const OBJECT_INDEXED_FROM: usize = 48;
 
-/// The members of an object in order, with an index over their keys from [`OBJECT_INDEXED_FROM`] members on.
-#[derive(Default)]
+/// The members of an object in order, with a place for an index over their keys from [`OBJECT_INDEXED_FROM`] members
+/// on.
+#[repr(C)]
 pub(super) struct Members {
     /// The members.
-    list: Vec<(Str, Value)>,
-    /// The index over `list`, or `None` if there are too few members for one.
-    index: Option<Block<Index>>,
+    list: List<Member, Count>,
+    /// The place for the index, or null if there are too few members for one. It lies in the block of a list that lies
+    /// in a block, and otherwise in a `Box`.
+    slot: *mut IndexSlot,
 }
 
-/// How many members of an object have a key.
-pub(crate) enum Matches<V> {
-    /// None.
-    None,
-    /// One, with this value.
-    One(V),
-    /// More than one.
-    Several,
-}
+#[expect(unsafe_code, reason = "the place for the index is behind a pointer")]
+// SAFETY: the place belongs to the members, or to the block that they lie in, and an index gets into it atomically.
+unsafe impl Send for Members {}
 
-/// Returns a function from the position of a member to its key.
-fn key_in<'k>(list: &'k [(Str, Value)]) -> impl Fn(usize) -> Option<&'k str> {
-    |position| list.get(position).map(|(key, _)| key.as_str())
-}
+#[expect(unsafe_code, reason = "the place for the index is behind a pointer")]
+// SAFETY: as for `Send`.
+unsafe impl Sync for Members {}
 
-/// Returns the keys of the members of `list`, in order.
-fn keys(list: &[(Str, Value)]) -> impl ExactSizeIterator<Item = &str> {
-    list.iter().map(|(key, _)| key.as_str())
-}
-
-/// Builds the index over the members of `list`. Fails if there's no memory for it. Kept out of line because few objects
-/// are that large.
-#[inline(never)]
-fn try_index(list: &[(Str, Value)]) -> Result<Block<Index>, NoMemory> {
-    Block::try_new(Index::try_new(keys(list), key_in(list))?)
+impl Default for Members {
+    fn default() -> Members {
+        Members::new()
+    }
 }
 
 impl Members {
     /// Creates an empty list of members.
     pub(super) const fn new() -> Members {
-        Members { list: Vec::new(), index: None }
+        Members {
+            list: List::new(),
+            slot: ptr::null_mut(),
+        }
     }
 
     /// Takes over the members of `list`, which may have duplicate keys.
@@ -66,78 +73,134 @@ impl Members {
     /// # Panics
     ///
     /// Panics if there are more than `u32::MAX`.
-    pub(super) fn from_list(list: Vec<(Str, Value)>) -> Members {
-        let mut members = Members { list, index: None };
-        members.build_index();
+    pub(super) fn from_list(list: Vec<Member>) -> Members {
+        let mut members = Members {
+            list: List::from_vec(list),
+            slot: ptr::null_mut(),
+        };
+        members.slot_when_large();
         members
     }
 
-    /// Takes over the members of `list`, which may have duplicate keys. Fails if there's no memory for their index.
+    /// Returns members that lie in a block.
     ///
-    /// # Panics
+    /// # Safety
     ///
-    /// Panics if there are more than `u32::MAX`.
+    /// As for [`List::frozen`], and `slot` is one in the same block that the block drops, or null if there are fewer than
+    /// [`OBJECT_INDEXED_FROM`] members.
+    #[expect(unsafe_code, reason = "a block is filled before there's a list of it")]
     #[inline]
-    pub(super) fn try_from_list(list: Vec<(Str, Value)>) -> Result<Members, NoMemory> {
-        let index = if list.len() < OBJECT_INDEXED_FROM { None } else { Some(try_index(&list)?) };
-        Ok(Members { list, index })
+    pub(super) unsafe fn frozen(items: NonNull<Member>, count: usize, block: Block, slot: *mut IndexSlot) -> Members {
+        // SAFETY: as the caller promises.
+        let list = unsafe { List::frozen(items, count, block) };
+        Members { list, slot }
     }
 
-    /// Returns the members.
-    pub(super) fn as_slice(&self) -> &[(Str, Value)] {
+    /// Moves the members out of their block. The place for an index becomes one of its own too.
+    ///
+    /// # Safety
+    ///
+    /// As for [`List::leave_block`].
+    #[expect(unsafe_code, reason = "the members don't become owners by this")]
+    pub(super) unsafe fn leave_block(&mut self) -> Result<(), NoMemory> {
+        // SAFETY: as the caller promises.
+        unsafe { self.list.leave_block() }?;
+        // The place that belonged to the block stays there.
+        self.slot = ptr::null_mut();
+        self.slot_when_large();
+        Ok(())
+    }
+
+    /// Returns the list of the members.
+    #[inline]
+    pub(super) fn list(&self) -> &List<Member, Count> {
         &self.list
     }
 
-    /// Returns the members for changes. The caller may change the values but not the keys.
-    pub(super) fn as_mut_slice(&mut self) -> &mut [(Str, Value)] {
-        &mut self.list
-    }
-
-    /// Returns the members as a `Vec`.
-    pub(super) fn into_list(mut self) -> Vec<(Str, Value)> {
-        mem::take(&mut self.list)
-    }
-
-    /// Returns the position of the first member with the key.
-    pub(super) fn first(&self, key: &str) -> Option<usize> {
-        match &self.index {
-            Some(index) => index.find(key, key_in(&self.list)).map(|(first, _)| first),
-            None => self.list.iter().position(|(known, _)| is_same(known, key)),
-        }
-    }
-
-    /// Returns the position of the last member with the key.
-    pub(super) fn last(&self, key: &str) -> Option<usize> {
-        match &self.index {
-            Some(index) => index.find(key, key_in(&self.list)).map(|(_, last)| last),
-            None => self.list.iter().rposition(|(known, _)| is_same(known, key)),
-        }
-    }
-
-    /// Returns the position of the next member with the same key as the one at `after`.
-    pub(super) fn following(&self, after: usize) -> Option<usize> {
-        if let Some(index) = &self.index {
-            return index.following(after);
-        }
-        let (key, _) = self.list.get(after)?;
-        let mut later = self.list.iter().enumerate().skip(after + 1);
-        later.find(|(_, (known, _))| is_same(known, key)).map(|(position, _)| position)
-    }
-
-    /// Finds out how many members have the key, and returns the value if it's only one.
-    pub(super) fn matches(&self, key: &str) -> Matches<&Value> {
-        let Some(first) = self.first(key) else {
-            return Matches::None;
+    /// Returns a list of its own with a copy of the members, or `None` if one of the values has parts.
+    pub(super) fn copy_of_flat_members(&self) -> Option<Members> {
+        let mut copy = Members {
+            list: self.list.copy_of_flat_parts()?,
+            slot: ptr::null_mut(),
         };
-        match self.list.get(first).filter(|_| self.following(first).is_none()) {
-            Some((_, value)) => Matches::One(value),
-            None => Matches::Several,
+        copy.slot_when_large();
+        Some(copy)
+    }
+
+    /// Returns a second object with the same members, if the list is frozen.
+    pub(super) fn share(&self) -> Option<Members> {
+        Some(Members {
+            list: self.list.share()?,
+            slot: self.slot,
+        })
+    }
+
+    /// Returns the members.
+    #[inline]
+    pub(super) fn as_slice(&self) -> &[Member] {
+        self.list.as_slice()
+    }
+
+    /// Returns the members for changes. The caller may change the values but not the keys.
+    #[inline]
+    pub(super) fn as_mut_slice(&mut self) -> &mut [Member] {
+        if self.list.is_frozen() {
+            self.list.as_mut_slice();
+            if self.list.is_heap() {
+                // The place that belonged to the block stays there.
+                self.slot = ptr::null_mut();
+                self.slot_when_large();
+            }
+        }
+        self.list.as_mut_slice()
+    }
+
+    /// Lends the members as a `Vec`. The index and its place stay what they are, and the caller puts them right.
+    fn vec(&mut self) -> Lent<'_, Member, Count> {
+        if !self.list.is_heap() {
+            self.slot = ptr::null_mut();
+            // The callers add members, so this makes space for more.
+            drop(self.list.lend_to_grow());
+            self.slot_when_large();
+        }
+        self.list.lend()
+    }
+
+    /// Moves the members out.
+    pub(super) fn into_parts(mut self) -> Parts<Member, Count> {
+        self.drop_slot();
+        Parts::new(mem::replace(&mut self.list, List::new()))
+    }
+
+    /// Returns the index for changes and the members, if the index has been built. The list has to be in a `Vec`.
+    #[expect(unsafe_code, reason = "the place for the index is behind a pointer")]
+    fn index_mut(&mut self) -> Option<(&mut Index, &[Member])> {
+        if !self.list.is_heap() {
+            return None;
+        }
+        // SAFETY: the pointer is null or comes from a `Box` that belongs to this object alone.
+        let slot = unsafe { self.slot.as_mut() }?;
+        Some((slot.get_mut()?, self.list.as_slice()))
+    }
+
+    /// Drops the index and its place. If they lie in a block, they stay there until the block goes.
+    #[expect(unsafe_code, reason = "the place for the index is behind a pointer")]
+    fn drop_slot(&mut self) {
+        let slot = mem::replace(&mut self.slot, ptr::null_mut());
+        if !slot.is_null() && self.list.is_heap() {
+            // SAFETY: with the list in a `Vec`, it comes from the `Box` in `slot_when_large`, which is one of an array of one, and
+            // that has the same layout. Nothing refers to it any more.
+            drop(unsafe { Box::from_raw(slot) });
         }
     }
 
-    /// Returns the position `start`, then the positions of the later members with the same key.
-    fn positions_from(&self, start: Option<usize>) -> impl Iterator<Item = usize> {
-        iter::successors(start, |&position| self.following(position))
+    /// Makes a place for an index if there isn't one yet and there are enough members for it. Without memory for one, the
+    /// lookups scan. The list has to be in a `Vec`.
+    fn slot_when_large(&mut self) {
+        if self.slot.is_null() && self.list.len() >= OBJECT_INDEXED_FROM {
+            let slot = memory::one(IndexSlot::new(ptr::null_mut()));
+            self.slot = slot.map_or(ptr::null_mut(), |slot| Box::into_raw(slot).cast());
+        }
     }
 
     /// Appends a member.
@@ -146,11 +209,13 @@ impl Members {
     ///
     /// Panics if there are already `u32::MAX`.
     pub(super) fn push(&mut self, key: Str, value: Value) {
-        if let Some(index) = &mut self.index {
-            index.push(&key, key_in(&self.list));
+        assert!(self.list.len() < u32::MAX as usize, "an object holds at most {max} members", max = u32::MAX);
+        self.vec();
+        if let Some((index, list)) = self.index_mut() {
+            index.push(&key, key_in(list));
         }
-        self.list.push((key, value));
-        self.index_when_large();
+        self.list.lend().push(Member { key, value });
+        self.slot_when_large();
     }
 
     /// Inserts a member at the position `at` and moves the later ones back.
@@ -159,16 +224,19 @@ impl Members {
     ///
     /// Panics if there are already `u32::MAX`, or if `at` is past the end.
     pub(super) fn insert_at(&mut self, at: usize, key: Str, value: Value) {
-        if at == self.list.len() {
+        let len = self.list.len();
+        if at == len {
             return self.push(key, value);
         }
+        assert!(len < u32::MAX as usize, "an object holds at most {max} members", max = u32::MAX);
+        self.vec();
         // There's no member at a position past the end, so the index stays as it is and the list panics.
-        let member = u32::try_from(at).ok().filter(|_| at < self.list.len());
-        if let (Some(index), Some(member)) = (&mut self.index, member) {
-            index.insert(member, &key, key_in(&self.list));
+        let member = u32::try_from(at).ok().filter(|_| at < len);
+        if let (Some((index, list)), Some(member)) = (self.index_mut(), member) {
+            index.insert(member, &key, key_in(list));
         }
-        self.list.insert(at, (key, value));
-        self.index_when_large();
+        self.list.lend().insert(at, Member { key, value });
+        self.slot_when_large();
     }
 
     /// Sets the value of the first member with the key and removes the others, or appends a member if there isn't one.
@@ -183,9 +251,9 @@ impl Members {
             return None;
         };
         let last = self.following(first).and_then(|second| self.remove_from(second, &key));
-        let (_, known) = self.list.get_mut(first)?;
+        let known = &mut self.as_mut_slice().get_mut(first)?.value;
         let known = mem::replace(known, value);
-        last.or(Some(known))
+        last.or_else(|| Some(known.settle()))
     }
 
     /// Removes every member with the key, and returns the value of the last one.
@@ -203,16 +271,26 @@ impl Members {
             several = self.positions_from(Some(start)).collect();
             &several
         };
-        let last = gone.last().and_then(|&last| self.list.get_mut(last)).map(|(_, value)| value.take());
-        if self.list.len() - gone.len() < OBJECT_INDEXED_FROM {
-            self.index = None;
+        // Without an index, the members can stay in their block.
+        if let ([only], true) = (gone, self.slot.is_null()) {
+            return self.list.remove(*only).map(|member| member.value.settle());
         }
-        if let Some(index) = &mut self.index {
+        self.vec();
+        if self.list.len() - gone.len() < OBJECT_INDEXED_FROM {
+            self.drop_slot();
+        }
+        if let Some((index, _)) = self.index_mut() {
             index.remove(key, gone);
         }
-        remove_positions(&mut self.list, gone);
-        if self.index.as_ref().is_some_and(|index| index.is_sparse()) {
-            self.build_index();
+        let mut members = self.list.lend();
+        let last = gone
+            .last()
+            .and_then(|&last| members.get_mut(last))
+            .map(|member| mem::take(&mut member.value).settle());
+        remove_positions(&mut members, gone);
+        drop(members);
+        if self.index_mut().is_some_and(|(index, _)| index.is_sparse()) {
+            self.forget_index();
         }
         last
     }
@@ -220,14 +298,18 @@ impl Members {
     /// Changes the key of every member with the key `from` to `to`, and returns how many there were.
     pub(super) fn rename(&mut self, from: &str, to: &Str) -> usize {
         let positions: Vec<usize> = self.positions_from(self.first(from)).collect();
-        if from != to.as_str() {
+        if from != to.as_str() && !positions.is_empty() {
+            if !self.slot.is_null() {
+                self.vec();
+            }
+            let list = self.list.as_mut_slice();
             for &position in &positions {
-                if let Some((key, _)) = self.list.get_mut(position) {
-                    *key = to.clone();
+                if let Some(member) = list.get_mut(position) {
+                    member.key = to.clone();
                 }
             }
-            if let (Some(index), Some(&last)) = (&mut self.index, positions.last()) {
-                index.rename(last, from, to, key_in(&self.list));
+            if let (Some((index, list)), Some(&last)) = (self.index_mut(), positions.last()) {
+                index.rename(last, from, to, key_in(list));
             }
         }
         positions.len()
@@ -236,46 +318,39 @@ impl Members {
     /// Keeps only the members for which `keep` returns `true`.
     pub(super) fn retain(&mut self, mut keep: impl FnMut(&str, &mut Value) -> bool) {
         let len = self.list.len();
+        self.vec();
         let changed = Retained { members: self, len };
-        changed.members.list.retain_mut(|(key, value)| keep(key, value));
+        changed.members.list.lend().retain_mut(|member| keep(&member.key, &mut member.value));
     }
 
     /// Sorts the members by the code points of their keys. Duplicates stay in their order.
     pub(super) fn sort(&mut self) {
-        self.list.sort_by(|(left, _), (right, _)| left.cmp(right));
-        self.build_index();
+        self.as_mut_slice().sort_by(|left, right| left.key.cmp(&right.key));
+        self.forget_index();
     }
 
     /// Removes all members and keeps the capacity.
     pub(super) fn clear(&mut self) {
-        self.index = None;
-        self.list.clear();
+        self.vec();
+        self.drop_slot();
+        self.list.lend().clear();
     }
 
-    /// Drops the last member of an object that nobody reads any more, and its index too.
+    /// Drops the last member of an object that nobody reads any more, so the index can stay as it is.
     pub(super) fn drop_last(&mut self) {
-        self.index = None;
+        // The list is never frozen here, because a frozen one has nothing to drop. If it were, this takes its place for an index
+        // away before the last member goes, and then the block keeps what belongs to it.
+        self.as_mut_slice();
         self.list.pop();
     }
 
-    /// Copies the members, but leaves each deep container empty.
-    pub(super) fn outline(&self) -> Members {
-        Members {
-            list: self.list.iter().map(|(key, value)| (key.clone(), nesting::outline(value))).collect(),
-            index: self.index.clone(),
-        }
-    }
-
-    /// Drops the index, and builds a new one if there are enough members for it.
-    fn build_index(&mut self) {
-        self.index = None;
-        self.index_when_large();
-    }
-
-    /// Builds the index if there isn't one yet and there are enough members for it.
-    fn index_when_large(&mut self) {
-        if self.index.is_none() && self.list.len() >= OBJECT_INDEXED_FROM {
-            self.index = Some(Block::new(Index::new(keys(&self.list), key_in(&self.list))));
+    /// Drops the index, so that a later lookup builds a new one. The list isn't frozen.
+    #[expect(unsafe_code, reason = "the place for the index is behind a pointer")]
+    fn forget_index(&mut self) {
+        // SAFETY: the pointer is null, or the place is that of this object alone. That's so in a block too, because another
+        // value could only refer to it if the list were frozen.
+        if let Some(slot) = unsafe { self.slot.as_mut() } {
+            slot.clear();
         }
     }
 }
@@ -293,21 +368,19 @@ struct Retained<'m> {
 impl Drop for Retained<'_> {
     fn drop(&mut self) {
         if self.members.list.len() != self.len {
-            self.members.build_index();
+            // The number of members has changed, and with it whether there's a place for an index.
+            self.members.vec();
+            self.members.drop_slot();
+            self.members.slot_when_large();
         }
     }
 }
 
-impl Clone for Members {
-    fn clone(&self) -> Members {
-        let mut copy = self.outline();
-        nesting::fill(self.list.iter().map(|(_, value)| value), copy.list.iter_mut().map(|(_, value)| value));
-        copy
-    }
-}
-
 impl Drop for Members {
+    #[inline]
     fn drop(&mut self) {
-        nesting::release(self.list.iter_mut().map(|(_, value)| value));
+        if !self.slot.is_null() {
+            self.drop_slot();
+        }
     }
 }

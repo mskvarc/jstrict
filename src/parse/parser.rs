@@ -144,7 +144,9 @@ fn key<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, open: &Inne
     let end = tokens.key_end(quote);
     let behind = if end.value() == b'"' {
         let behind = end.behind();
-        build.key(start, source.offset(behind)).map_err(|_| source.no_memory(start))?;
+        build
+            .key(quote.quoted(end), start, source.offset(behind))
+            .map_err(|_| source.no_memory(start))?;
         behind
     } else {
         let (string, behind) = unescape(tokens, build, quote, end)?;
@@ -162,7 +164,9 @@ fn string<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, quote: B
     let end = tokens.string_end(quote);
     if end.value() == b'"' {
         let behind = end.behind();
-        build.string(start, source.offset(behind)).map_err(|_| source.no_memory(start))?;
+        build
+            .string(quote.quoted(end), start, source.offset(behind))
+            .map_err(|_| source.no_memory(start))?;
         return Ok(behind);
     }
     let (string, behind) = unescape(tokens, build, quote, end)?;
@@ -192,7 +196,9 @@ fn number<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, first: B
     let source = tokens.source();
     let start = source.offset(first.place());
     let behind = tokens.number_end(first)?;
-    build.number(start, source.offset(behind)).map_err(|_| source.no_memory(start))?;
+    build
+        .number(first.text_to(behind), start, source.offset(behind))
+        .map_err(|_| source.no_memory(start))?;
     Ok(behind)
 }
 

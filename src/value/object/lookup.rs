@@ -130,7 +130,7 @@ impl Object {
     /// ```
     #[must_use]
     pub fn get_last(&self, key: &str) -> Option<&Value> {
-        self.members.as_slice().get(self.members.last(key)?).map(|(_, value)| value)
+        self.members.as_slice().get(self.members.last(key)?).map(|member| &member.value)
     }
 
     /// Same as [`get_last`](Object::get_last), but lets you change the value.
@@ -151,7 +151,7 @@ impl Object {
     #[must_use]
     pub fn get_last_mut(&mut self, key: &str) -> Option<&mut Value> {
         let last = self.members.last(key)?;
-        self.members.as_mut_slice().get_mut(last).map(|(_, value)| value)
+        self.members.as_mut_slice().get_mut(last).map(|member| &mut member.value)
     }
 
     /// Iterates over the values of all members with the key, in order.
@@ -195,6 +195,6 @@ impl Object {
 
     /// The value of the member at `position`.
     pub(crate) fn value_at_mut(&mut self, position: usize) -> Option<&mut Value> {
-        self.members.as_mut_slice().get_mut(position).map(|(_, value)| value)
+        self.members.as_mut_slice().get_mut(position).map(|member| &mut member.value)
     }
 }

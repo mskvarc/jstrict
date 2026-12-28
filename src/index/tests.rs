@@ -14,7 +14,7 @@ fn key_in<'k>(keys: &'k [&'k str]) -> impl Fn(usize) -> Option<&'k str> {
 
 /// The index over `keys`.
 fn index(keys: &[&str]) -> Index {
-    Index::new(keys.iter().copied(), key_in(keys))
+    Index::new(keys.iter().copied(), key_in(keys)).unwrap()
 }
 
 /// Every list of up to `len` keys, each of which is `a`, `b` or `c`.
@@ -167,7 +167,7 @@ fn building_and_reading_look_at_each_key_a_constant_number_of_times() {
             looked.set(looked.get() + 1);
             key_in(&keys)(position)
         };
-        let index = Index::new(keys.iter().copied(), key_of);
+        let index = Index::new(keys.iter().copied(), key_of).unwrap();
         assert!(looked.get() <= count, "{seen} keys read to build", seen = looked.get());
 
         looked.set(0);

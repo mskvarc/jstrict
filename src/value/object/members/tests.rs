@@ -3,24 +3,44 @@
 use crate::value::{
     Str,
     Value,
-    object::members::{Members, OBJECT_INDEXED_FROM, Retained},
+    list::List,
+    object::{
+        member::Member,
+        members::{Members, OBJECT_INDEXED_FROM, Retained},
+    },
 };
 use alloc::format;
+use core::ptr;
 
 /// `count` members with the keys `0`, `1` and so on.
 fn members(count: usize) -> Members {
-    Members::from_list((0..count).map(|key| (Str::from(format!("{key}")), Value::Null)).collect())
+    let members = Members::from_list(
+        (0..count)
+            .map(|key| Member {
+                key: Str::from(format!("{key}")),
+                value: Value::Null,
+            })
+            .collect(),
+    );
+    // Now it's worth an index.
+    (0..3).for_each(|_| assert!(members.first("0").is_some()));
+    members
+}
+
+/// Whether the index has been built.
+fn has_index(members: &mut Members) -> bool {
+    members.index_mut().is_some()
 }
 
 /// Checks that the index is there when it should be, and that the lookups find what the same members without one find by
 /// a scan.
 fn assert_consistent(members: &Members) {
     let scanned = Members {
-        list: members.list.clone(),
-        index: None,
+        list: List::from_vec(members.as_slice().to_vec()),
+        slot: ptr::null_mut(),
     };
-    assert_eq!(members.index.is_some(), members.list.len() >= OBJECT_INDEXED_FROM);
-    for (position, (key, _)) in members.list.iter().enumerate() {
+    assert_eq!(!members.slot.is_null(), members.list.len() >= OBJECT_INDEXED_FROM);
+    for (position, Member { key, .. }) in members.as_slice().iter().enumerate() {
         assert_eq!((members.first(key), members.last(key)), (scanned.first(key), scanned.last(key)), "{key}");
         assert_eq!(members.following(position), scanned.following(position), "after {position}");
     }
@@ -60,7 +80,7 @@ fn every_change_leaves_a_right_index() {
         members.push("5".into(), Value::Null);
         change(&mut members);
         assert_consistent(&members);
-        assert_consistent(&members.clone());
+        assert_consistent(&Members::from_list(members.as_slice().to_vec()));
     }
 }
 
@@ -80,9 +100,9 @@ fn a_change_keeps_the_index_and_does_not_build_another_one() {
     for change in changes {
         let mut members = members(OBJECT_INDEXED_FROM + 2);
         members.push("5".into(), Value::Null);
-        members.list[0].0 = "unknown".into();
+        members.vec()[0].key = "unknown".into();
         change(&mut members);
-        assert!(members.index.is_some());
+        assert!(has_index(&mut members));
         assert_eq!(members.first("unknown"), None);
     }
 }
@@ -94,14 +114,14 @@ fn an_object_that_gets_smaller_gets_a_smaller_index() {
     let mut different = members(count);
     for key in (0..count).rev() {
         assert!(different.remove(&format!("{key}")).is_some());
-        assert!(different.index.as_ref().is_none_or(|index| !index.is_sparse()), "{key} members are left");
+        assert!(different.index_mut().is_none_or(|(index, _)| !index.is_sparse()), "{key} members are left");
     }
     let mut equal = members(OBJECT_INDEXED_FROM);
     for _ in 0..count {
         equal.push("5".into(), Value::Null);
     }
     assert!(equal.set("5".into(), Value::Null).is_some());
-    assert!(equal.index.as_ref().is_some_and(|index| !index.is_sparse()));
+    assert!(equal.index_mut().is_none_or(|(index, _)| !index.is_sparse()));
     assert_consistent(&equal);
 }
 
@@ -113,7 +133,7 @@ fn members_that_were_gone_through_in_part_have_a_right_index() {
         len: members.list.len(),
         members: &mut members,
     };
-    part.members.list.remove(3);
+    part.members.vec().remove(3);
     drop(part);
     assert_consistent(&members);
 }
@@ -124,7 +144,7 @@ fn a_lookup_in_many_members_does_not_scan_them() {
     let mut members = members(OBJECT_INDEXED_FROM);
     members.push("5".into(), Value::Null);
     for position in [0, 1, 20, 30] {
-        members.list[position].0 = "5".into();
+        members.vec()[position].key = "5".into();
     }
     assert_eq!((members.first("5"), members.last("5")), (Some(5), Some(OBJECT_INDEXED_FROM)));
     assert_eq!(members.following(5), Some(OBJECT_INDEXED_FROM));

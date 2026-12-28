@@ -1,9 +1,12 @@
 //! One value for all threads, and every block freed once. Miri sees a block that leaks or is freed twice.
 
+// Without the instruction for it, each thread can get the value that it made itself.
+#[cfg(all(feature = "std", not(jstrict_unshared)))]
+mod threads;
+
 use crate::{memory::NoMemory, once::Once};
-use alloc::{format, string::String, sync::Arc, vec::Vec};
+use alloc::{string::String, sync::Arc};
 use core::ptr;
-use std::thread;
 
 #[test]
 fn a_value_is_made_once_and_stays_where_it_is() {
@@ -36,25 +39,4 @@ fn whoever_is_done_first_decides() {
     assert_eq!(Arc::strong_count(&dropped), 2);
     drop(once);
     assert_eq!(Arc::strong_count(&dropped), 1);
-}
-
-#[test]
-fn threads_that_make_it_at_the_same_time_see_the_same_value() {
-    let count = if cfg!(miri) { 3 } else { 100 };
-    for round in 0..count {
-        let once = Once::new();
-        let found: Vec<(usize, String)> = thread::scope(|scope| {
-            let threads: Vec<_> = (0..4)
-                .map(|number| {
-                    let once = &once;
-                    scope.spawn(move || {
-                        let value = once.get_or_make(|| Ok(format!("{round} by {number}"))).unwrap();
-                        (ptr::from_ref(value).addr(), value.clone())
-                    })
-                })
-                .collect();
-            threads.into_iter().map(|thread| thread.join().unwrap()).collect()
-        });
-        assert!(found.windows(2).all(|two| two[0] == two[1]), "{found:?}");
-    }
 }

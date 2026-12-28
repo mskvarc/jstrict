@@ -21,13 +21,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Install pinned toolchain and the target
+      - name: Install pinned toolchain and the targets
         run: |
           rustup toolchain install --profile minimal
-          rustup target add thumbv7em-none-eabi
+          rustup target add thumbv7em-none-eabi thumbv6m-none-eabi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # The target has no std, so a dependency that pulls std in fails the build here.
       - run: cargo build --no-default-features --target thumbv7em-none-eabi --locked
       - run: cargo build --no-default-features --features serde --target thumbv7em-none-eabi --locked
+      # This one has no instruction that changes a number in memory in one step.
+      - run: cargo build --no-default-features --features serde --target thumbv6m-none-eabi --locked

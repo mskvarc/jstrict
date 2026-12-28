@@ -23,6 +23,12 @@ thread_local! {
     static MOST: Cell<usize> = const { Cell::new(usize::MAX) };
     /// The size of the last block.
     static LAST: Cell<usize> = const { Cell::new(0) };
+    /// How many more blocks this thread gets before one is refused, or `usize::MAX` if none is.
+    static LEFT: Cell<usize> = const { Cell::new(usize::MAX) };
+    /// Whether every block after the refused one is refused too.
+    static FOR_GOOD: Cell<bool> = const { Cell::new(false) };
+    /// Whether a block was refused because this thread had got as many as it may have.
+    static REFUSED: Cell<bool> = const { Cell::new(false) };
     /// The size of the blocks that are always there.
     static SPARED: Cell<usize> = const { Cell::new(usize::MAX) };
 }
@@ -40,6 +46,16 @@ unsafe impl GlobalAlloc for Counted {
         let held = HELD.get().wrapping_add(layout.size());
         if layout.size() > LARGEST.get() || (layout.size() != SPARED.get() && held > MOST.get()) {
             return ptr::null_mut();
+        }
+        match LEFT.get() {
+            usize::MAX => {}
+            _ if layout.size() == SPARED.get() => {}
+            0 => {
+                REFUSED.set(true);
+                LEFT.set(if FOR_GOOD.get() { 0 } else { usize::MAX });
+                return ptr::null_mut();
+            }
+            left => LEFT.set(left - 1),
         }
         HELD.set(held);
         PEAK.set(PEAK.get().max(held));
@@ -74,6 +90,24 @@ pub(crate) fn holding_at_most<T>(most: usize, call: impl FnOnce() -> T) -> T {
     let answer = call();
     MOST.set(usize::MAX);
     answer
+}
+
+/// What happens after a block that is refused.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Then {
+    /// The next one is there again.
+    Recovers,
+    /// All the others are refused too.
+    StaysOut,
+}
+
+/// What `call` gives if it gets `blocks` blocks and then none, and whether it asked for one more.
+pub(crate) fn with_only<T>(blocks: usize, then: Then, call: impl FnOnce() -> T) -> (T, bool) {
+    FOR_GOOD.set(matches!(then, Then::StaysOut));
+    LEFT.set(blocks);
+    let answer = call();
+    LEFT.set(usize::MAX);
+    (answer, REFUSED.replace(false))
 }
 
 /// What `call` gives if no block may have more than `largest` bytes.

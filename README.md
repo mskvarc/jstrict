@@ -303,7 +303,7 @@ It refuses one thing that the grammar allows: an escape for half of a surrogate 
 
 Types that go through serde can be 128 levels deep. Nothing else has a depth limit. If you write a `TryFrom<ValueRef<'_>>` for a type that contains itself, it calls itself once per level, so set a limit with `max_depth`.
 
-Parsed JSON takes more memory than its text. A 79-byte text takes about 320 bytes as a `Value` and 540 as a `Document`. 200 kB of `[0,0,0,...]` takes 2 MB as a `Document`, and 7.6 MB while a `Value` is being built. So if a text comes from outside, limit its length before you parse it, and the number of values with `max_values`.
+Parsed JSON takes more memory than its text. A 79-byte text takes about 470 bytes as a `Value` and 540 as a `Document`. 200 kB of `[0,0,0,...]` takes 2 MB as a `Document`, and up to 5.2 MB as a `Value`. So if a text comes from outside, limit its length before you parse it, and the number of values with `max_values`.
 
 On `wasm32-unknown-unknown` and on targets without an operating system, the hash for large objects has no random seed. Someone who controls the keys can make lookups slow there.
 

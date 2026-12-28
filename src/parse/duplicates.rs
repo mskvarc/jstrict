@@ -75,7 +75,7 @@ fn in_object<'t>(keys: &[Node], text: impl Fn(Node) -> &'t str) -> Result<Option
         let mut numbered = texts.iter().enumerate().take(keys.len());
         numbered.find_map(|(position, key)| Some((earlier(position, key)?, position)))
     } else {
-        let index = Index::try_new(keys.iter().map(|key| text(*key)), |position| keys.get(position).map(|key| text(*key)))?;
+        let index = Index::new(keys.iter().map(|key| text(*key)), |position| keys.get(position).map(|key| text(*key)))?;
         let pairs = (0..keys.len()).filter_map(|position| Some((position, index.following(position)?)));
         pairs.min_by_key(|(_, second)| *second)
     };

@@ -4,31 +4,28 @@
 //! both accept the same texts.
 
 use crate::{
-    document::{Decoded, unquoted},
+    document::Decoded,
+    inline_text::Text,
     kind::Container,
     memory::NoMemory,
-    number::NumberBuf,
     parse::build::{Build, Innermost, Refusal},
-    value::{Str, Value, ValueBuilder},
+    value::{Room, Value, ValueBuilder},
 };
 
 /// A value that's being built from a text.
 pub(in crate::parse) struct ValueOfText<'a> {
-    /// The text it's built from.
-    source: &'a str,
     /// The string with an escape that was read last, until the value has its own copy.
     decoded: Decoded,
     /// What has been built so far.
-    value: ValueBuilder,
+    value: ValueBuilder<'a>,
 }
 
 impl<'a> ValueOfText<'a> {
-    /// Starts building a value from the text `source`.
-    pub(in crate::parse) fn new(source: &'a str) -> ValueOfText<'a> {
+    /// Starts building the value of `text`.
+    pub(in crate::parse) fn new(text: &[u8], room: &'a mut Room) -> ValueOfText<'a> {
         ValueOfText {
-            source,
             decoded: Decoded::default(),
-            value: ValueBuilder::new(source.len()),
+            value: ValueBuilder::for_text(text, room),
         }
     }
 
@@ -37,73 +34,63 @@ impl<'a> ValueOfText<'a> {
     pub(in crate::parse) fn finish(self) -> Result<Value, NoMemory> {
         self.value.finish().ok_or(NoMemory)
     }
-
-    /// Returns a copy of the string with an escape that was read last, whose number is `decoded`, and clears the buffer
-    /// for the next one.
-    #[inline]
-    fn take_decoded(&mut self, decoded: u32) -> Result<Str, NoMemory> {
-        let text = self.decoded.get(decoded).ok_or(NoMemory)?;
-        let text = Str::part_of(text, 0..text.len())?;
-        self.decoded.clear();
-        Ok(text)
-    }
 }
 
 impl Build for ValueOfText<'_> {
     #[inline]
-    fn null(&mut self, _start: usize, _end: usize) -> Result<(), NoMemory> {
-        self.value.value(Value::Null)
+    fn null(&mut self, _start: usize, end: usize) -> Result<(), NoMemory> {
+        self.value.null(end)
     }
 
     #[inline]
-    fn bool(&mut self, bool: bool, _start: usize, _end: usize) -> Result<(), NoMemory> {
-        self.value.value(Value::Bool(bool))
+    fn bool(&mut self, bool: bool, _start: usize, end: usize) -> Result<(), NoMemory> {
+        self.value.bool(bool, end)
     }
 
     #[inline]
-    fn number(&mut self, start: usize, end: usize) -> Result<(), NoMemory> {
-        self.value.value(Value::Number(NumberBuf::part_of(self.source, start..end)?))
+    fn number(&mut self, text: Text<'_>, _start: usize, end: usize) -> Result<(), NoMemory> {
+        self.value.number(text, end)
     }
 
     #[inline]
-    fn string(&mut self, start: usize, end: usize) -> Result<(), NoMemory> {
-        self.value.value(Value::String(Str::part_of(self.source, unquoted(start, end))?))
+    fn string(&mut self, text: Text<'_>, _start: usize, end: usize) -> Result<(), NoMemory> {
+        self.value.string(text, end)
     }
 
     #[inline]
-    fn escaped_string(&mut self, decoded: u32, _start: usize, _end: usize) -> Result<(), NoMemory> {
-        let string = self.take_decoded(decoded)?;
-        self.value.value(Value::String(string))
-    }
-
-    #[inline]
-    fn key(&mut self, start: usize, end: usize) -> Result<(), NoMemory> {
-        self.value.key(Str::part_of(self.source, unquoted(start, end))?)
-    }
-
-    #[inline]
-    fn escaped_key(&mut self, decoded: u32, _start: usize, _end: usize) -> Result<(), NoMemory> {
-        let key = self.take_decoded(decoded)?;
-        self.value.key(key)
-    }
-
-    #[inline]
-    fn open(&mut self, innermost: &mut Innermost, container: Container, _start: usize) -> Result<(), Refusal> {
-        innermost.enter(Some(container), 0);
-        match container {
-            Container::Object => self.value.open_object()?,
-            Container::Array => self.value.open_array()?,
-        }
+    fn escaped_string(&mut self, decoded: u32, _start: usize, end: usize) -> Result<(), NoMemory> {
+        let text = self.decoded.get(decoded).ok_or(NoMemory)?;
+        self.value.string(Text::Alone(text), end)?;
+        self.decoded.clear();
         Ok(())
     }
 
     #[inline]
-    fn close(&mut self, innermost: &mut Innermost, _end: usize) -> Result<(), NoMemory> {
-        self.value.close()?;
-        match self.value.innermost() {
-            Some((container, parts)) => innermost.enter(Some(container), count(parts)),
-            None => innermost.enter(None, 0),
-        }
+    fn key(&mut self, text: Text<'_>, _start: usize, end: usize) -> Result<(), NoMemory> {
+        self.value.key(text, end)
+    }
+
+    #[inline]
+    fn escaped_key(&mut self, decoded: u32, _start: usize, end: usize) -> Result<(), NoMemory> {
+        let text = self.decoded.get(decoded).ok_or(NoMemory)?;
+        self.value.key(Text::Alone(text), end)?;
+        self.decoded.clear();
+        Ok(())
+    }
+
+    #[inline]
+    fn open(&mut self, innermost: &mut Innermost, container: Container, start: usize) -> Result<(), Refusal> {
+        innermost.enter(Some(container), 0);
+        self.value.open(container, start)?;
+        Ok(())
+    }
+
+    #[inline]
+    fn close(&mut self, innermost: &mut Innermost, end: usize) -> Result<(), NoMemory> {
+        self.value.close(end)?;
+        // The number of children is only used in messages. All that's known about it here is that one child has just
+        // ended.
+        innermost.enter(self.value.innermost(), 1);
         Ok(())
     }
 
@@ -111,10 +98,4 @@ impl Build for ValueOfText<'_> {
     fn decoded(&mut self) -> Option<&mut Decoded> {
         Some(&mut self.decoded)
     }
-}
-
-/// Converts a number of parts to the type that [`Innermost`] counts in. A text always has fewer than `u32::MAX` parts,
-/// because it can't have more bytes than that.
-fn count(parts: usize) -> u32 {
-    u32::try_from(parts).unwrap_or(u32::MAX)
 }

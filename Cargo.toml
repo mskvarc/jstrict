@@ -83,7 +83,7 @@ unreachable_pub = "deny"
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
 unused_qualifications = "deny"
-unexpected_cfgs = { level = "deny", check-cfg = ["cfg(docsrs)", "cfg(jstrict_scalar)", "cfg(jstrict_level, values(\"sse2\", \"sse42\", \"avx2\"))"] }
+unexpected_cfgs = { level = "deny", check-cfg = ["cfg(docsrs)", "cfg(jstrict_scalar)", "cfg(jstrict_unshared)", "cfg(jstrict_level, values(\"sse2\", \"sse42\", \"avx2\"))"] }
 
 [workspace.lints.clippy]
 pedantic = { level = "deny", priority = -1 }

@@ -7,6 +7,7 @@
 
 use crate::{
     document::Decoded,
+    inline_text::Text,
     kind::Container,
     memory::NoMemory,
     parse::build::{Build, Innermost, Refusal},
@@ -80,13 +81,13 @@ impl<B: Build, C: CountValues> Build for Limited<'_, B, C> {
     }
 
     #[inline]
-    fn number(&mut self, start: usize, end: usize) -> Result<(), NoMemory> {
-        self.build.number(start, end)
+    fn number(&mut self, text: Text<'_>, start: usize, end: usize) -> Result<(), NoMemory> {
+        self.build.number(text, start, end)
     }
 
     #[inline]
-    fn string(&mut self, start: usize, end: usize) -> Result<(), NoMemory> {
-        self.build.string(start, end)
+    fn string(&mut self, text: Text<'_>, start: usize, end: usize) -> Result<(), NoMemory> {
+        self.build.string(text, start, end)
     }
 
     #[inline]
@@ -95,8 +96,8 @@ impl<B: Build, C: CountValues> Build for Limited<'_, B, C> {
     }
 
     #[inline]
-    fn key(&mut self, start: usize, end: usize) -> Result<(), NoMemory> {
-        self.build.key(start, end)
+    fn key(&mut self, text: Text<'_>, start: usize, end: usize) -> Result<(), NoMemory> {
+        self.build.key(text, start, end)
     }
 
     #[inline]

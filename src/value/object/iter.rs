@@ -1,33 +1,41 @@
 //! The iterators over the members of an object.
 
-use crate::value::{Object, Str, Value, object::members::Members};
-use alloc::vec;
+use crate::value::{
+    Object,
+    Str,
+    Value,
+    list::Parts,
+    object::{
+        member::{Count, Member},
+        members::Members,
+    },
+};
 use core::{fmt, iter::FusedIterator, panic::UnwindSafe, slice};
 
 /// The key and the value of a member, borrowed.
-fn pair((key, value): &(Str, Value)) -> (&str, &Value) {
-    (key, value)
+fn pair(member: &Member) -> (&str, &Value) {
+    (&member.key, &member.value)
 }
 
 /// The key of a member, borrowed.
-fn key((key, _): &(Str, Value)) -> &str {
-    key
+fn key(member: &Member) -> &str {
+    &member.key
 }
 
 /// The value of a member, borrowed.
-fn value((_, value): &(Str, Value)) -> &Value {
-    value
+fn value(member: &Member) -> &Value {
+    &member.value
 }
 
 /// Iterates over the members of an object as they're stored, in order.
 pub(crate) struct ObjectMembers<'a> {
     /// The remaining members.
-    members: slice::Iter<'a, (Str, Value)>,
+    members: slice::Iter<'a, Member>,
 }
 
 impl<'a> ObjectMembers<'a> {
     /// Starts before the first of `members`.
-    pub(super) fn new(members: &'a [(Str, Value)]) -> ObjectMembers<'a> {
+    pub(super) fn new(members: &'a [Member]) -> ObjectMembers<'a> {
         ObjectMembers { members: members.iter() }
     }
 }
@@ -37,7 +45,7 @@ impl<'a> Iterator for ObjectMembers<'a> {
 
     #[inline]
     fn next(&mut self) -> Option<(&'a Str, &'a Value)> {
-        self.members.next().map(|(key, value)| (key, value))
+        self.members.next().map(|member| (&member.key, &member.value))
     }
 
     #[inline]
@@ -55,12 +63,12 @@ macro_rules! member_iterator {
         #[derive(Clone)]
         pub struct $name<'a> {
             /// The remaining members.
-            members: slice::Iter<'a, (Str, Value)>,
+            members: slice::Iter<'a, Member>,
         }
 
         impl<'a> $name<'a> {
             /// Starts before the first of `members`.
-            pub(super) fn new(members: &'a [(Str, Value)]) -> $name<'a> {
+            pub(super) fn new(members: &'a [Member]) -> $name<'a> {
                 $name { members: members.iter() }
             }
         }
@@ -195,12 +203,12 @@ impl FusedIterator for ObjectGetAll<'_> {}
 /// ```
 pub struct ObjectIterMut<'a> {
     /// The remaining members.
-    members: slice::IterMut<'a, (Str, Value)>,
+    members: slice::IterMut<'a, Member>,
 }
 
 impl<'a> ObjectIterMut<'a> {
     /// Starts before the first of `members`.
-    pub(super) fn new(members: &'a mut [(Str, Value)]) -> ObjectIterMut<'a> {
+    pub(super) fn new(members: &'a mut [Member]) -> ObjectIterMut<'a> {
         ObjectIterMut { members: members.iter_mut() }
     }
 }
@@ -215,7 +223,7 @@ impl<'a> Iterator for ObjectIterMut<'a> {
     type Item = (&'a str, &'a mut Value);
 
     fn next(&mut self) -> Option<(&'a str, &'a mut Value)> {
-        self.members.next().map(|(key, value)| (&**key, value))
+        self.members.next().map(|member| (&*member.key, &mut member.value))
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -225,7 +233,7 @@ impl<'a> Iterator for ObjectIterMut<'a> {
 
 impl DoubleEndedIterator for ObjectIterMut<'_> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.members.next_back().map(|(key, value)| (&**key, value))
+        self.members.next_back().map(|member| (&*member.key, &mut member.value))
     }
 }
 
@@ -303,7 +311,7 @@ impl FusedIterator for ObjectValuesMut<'_> {}
 #[derive(Clone)]
 pub struct ObjectIntoIter {
     /// The remaining members.
-    members: vec::IntoIter<(Str, Value)>,
+    members: Parts<Member, Count>,
 }
 
 impl fmt::Debug for ObjectIntoIter {
@@ -312,21 +320,27 @@ impl fmt::Debug for ObjectIntoIter {
     }
 }
 
+/// The key and the value of a member that leaves its object.
+fn taken(member: Member) -> (Str, Value) {
+    (member.key.settle(), member.value.settle())
+}
+
 impl Iterator for ObjectIntoIter {
     type Item = (Str, Value);
 
     fn next(&mut self) -> Option<(Str, Value)> {
-        self.members.next()
+        self.members.next().map(taken)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        self.members.size_hint()
+        let left = self.members.as_slice().len();
+        (left, Some(left))
     }
 }
 
 impl DoubleEndedIterator for ObjectIntoIter {
     fn next_back(&mut self) -> Option<(Str, Value)> {
-        self.members.next_back()
+        self.members.next_back().map(taken)
     }
 }
 
@@ -340,7 +354,7 @@ impl IntoIterator for Object {
 
     fn into_iter(self) -> ObjectIntoIter {
         ObjectIntoIter {
-            members: self.members.into_list().into_iter(),
+            members: self.members.into_parts(),
         }
     }
 }

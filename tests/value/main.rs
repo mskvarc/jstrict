@@ -3,6 +3,7 @@
 //! `PROPTEST_CASES` sets the number of random sequences of changes, which is 2,000 without it.
 
 mod array;
+mod edits;
 mod hostile;
 mod object;
 mod parts;

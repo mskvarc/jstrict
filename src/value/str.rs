@@ -2,12 +2,7 @@
 
 use crate::{inline_text::InlineText, memory::NoMemory};
 use alloc::{borrow::Cow, boxed::Box, string::String};
-use core::{
-    borrow::Borrow,
-    fmt,
-    hash,
-    ops::{Deref, Range},
-};
+use core::{borrow::Borrow, fmt, hash, ops::Deref};
 
 /// The text of a JSON string or a key, without quotes and escapes.
 ///
@@ -32,14 +27,28 @@ pub struct Str {
 }
 
 impl Str {
-    /// The part of `source` at `range`, which has to start and end between two characters. Fails if it's long and the
-    /// allocation fails.
-    ///
-    /// For a short part with more text after it, this can copy a whole block at once. `From` can't, because it only
-    /// sees the part.
+    /// The string whose text is `text`.
     #[inline]
-    pub(crate) fn part_of(source: &str, range: Range<usize>) -> Result<Str, NoMemory> {
-        InlineText::part_of(source, range).map(|text| Str { text })
+    pub(crate) fn of_text(text: InlineText) -> Str {
+        Str { text }
+    }
+
+    /// Returns the string as one that lives on its own. If it's small against the block that it would keep alive, that's
+    /// a copy.
+    #[inline]
+    pub(crate) fn settle(self) -> Str {
+        if self.text.is_small() { Str::from(self.as_str()) } else { self }
+    }
+
+    /// Makes a copy with an allocation of its own, as [`InlineText::leave_block`] does.
+    pub(super) fn leave_block(&mut self) -> Result<(), NoMemory> {
+        self.text.leave_block()
+    }
+
+    /// Returns the text as it's stored.
+    #[inline]
+    pub(crate) fn text(&self) -> &InlineText {
+        &self.text
     }
 
     /// Returns the text as a `str`.

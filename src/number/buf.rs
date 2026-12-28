@@ -5,12 +5,7 @@ use crate::{
     memory::NoMemory,
     number::{InvalidNumber, Number, grammar},
 };
-use core::{
-    borrow::Borrow,
-    fmt,
-    ops::{Deref, Range},
-    str::FromStr,
-};
+use core::{borrow::Borrow, fmt, ops::Deref, str::FromStr};
 
 /// A JSON number that owns its text, as `String` owns a `str`.
 ///
@@ -47,19 +42,23 @@ impl NumberBuf {
         NumberBuf::holding(text.into())
     }
 
-    /// The number at `range` of `source`, which the grammar of RFC 8259 section 6 has to have accepted already. Fails
-    /// if it's long and the allocation fails.
+    /// The number whose text is `text`, which the grammar of RFC 8259 section 6 has to have accepted already.
     #[inline]
-    pub(crate) fn part_of(source: &str, range: Range<usize>) -> Result<NumberBuf, NoMemory> {
-        InlineText::part_of(source, range).map(NumberBuf::holding)
-    }
-
-    /// The number whose text is `text`.
-    #[inline]
-    fn holding(text: InlineText) -> NumberBuf {
+    pub(crate) fn holding(text: InlineText) -> NumberBuf {
         let written = text.as_str();
         debug_assert_eq!(grammar::measure(written.as_bytes()), Ok(written.len()), "{written:?} is no number");
         NumberBuf { text }
+    }
+
+    /// Makes a copy with an allocation of its own, as [`InlineText::leave_block`] does.
+    pub(crate) fn leave_block(&mut self) -> Result<(), NoMemory> {
+        self.text.leave_block()
+    }
+
+    /// Returns the text as it's stored.
+    #[inline]
+    pub(crate) fn text(&self) -> &InlineText {
+        &self.text
     }
 
     /// Whether both numbers have the same text.

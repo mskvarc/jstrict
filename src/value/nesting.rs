@@ -5,81 +5,150 @@
 //! finds the ones that aren't like that. A copy keeps a list of the ones it still has to do, and a drop manages without
 //! a list.
 //!
-//! Arrays and objects copy themselves with [`outline`] and [`fill`]. They call [`release`] when they're dropped, and
-//! what the compiler drops after that is at most two levels deep.
+//! Arrays and objects call [`release`] when they're dropped, and what the compiler drops after that is at most two
+//! levels deep. A frozen container has nothing to drop inside.
 
 #[cfg(test)]
 mod tests;
 
-use crate::value::{Array, Object, Value};
-use alloc::vec::Vec;
+use crate::{
+    kind::Container,
+    memory::{self, NoMemory},
+    value::{Array, Member, Object, Room, Value, ValueBuilder},
+};
+use alloc::{
+    alloc::{Layout, handle_alloc_error},
+    vec::Vec,
+};
+use core::{mem, slice};
 
-/// A deep container and its copy, which is still empty.
-enum Unfilled<'s, 'c> {
-    /// An array.
-    Array(&'s Array, &'c mut Array),
-    /// An object.
-    Object(&'s Object, &'c mut Object),
-}
-
-/// Whether the value has a container inside that isn't empty.
+/// Whether the value has a container inside that has to be dropped by itself.
 fn is_deep(value: &Value) -> bool {
     match value {
+        Value::Array(array) if array.list().is_frozen() => false,
+        Value::Object(object) if object.list().is_frozen() => false,
         Value::Array(array) => array.iter().any(has_parts),
         Value::Object(object) => object.values().any(has_parts),
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
     }
 }
 
-/// Whether the value is a container that isn't empty.
+/// Whether the value is a container with parts that own something.
 fn has_parts(value: &Value) -> bool {
     match value {
-        Value::Array(array) => !array.is_empty(),
-        Value::Object(object) => !object.is_empty(),
+        Value::Array(array) => !array.is_empty() && !array.list().is_frozen(),
+        Value::Object(object) => !object.is_empty() && !object.list().is_frozen(),
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
     }
 }
 
-/// Copies the value, but leaves a deep container empty. [`fill`] fills it later.
-pub(super) fn outline(value: &Value) -> Value {
-    match value {
-        Value::Null => Value::Null,
-        Value::Bool(bool) => Value::Bool(*bool),
-        Value::Number(number) => Value::Number(number.clone()),
-        Value::String(string) => Value::String(string.clone()),
-        Value::Array(_) if is_deep(value) => Value::Array(Array::new()),
-        Value::Array(array) => Value::Array(array.outline()),
-        Value::Object(_) if is_deep(value) => Value::Object(Object::new()),
-        Value::Object(object) => Value::Object(object.outline()),
+/// Copies an array.
+///
+/// A frozen one is shared, unless it's small against the block that it would keep alive. A copy without containers
+/// inside gets a list of its own, and any other copy a block.
+pub(super) fn clone_array(array: &Array) -> Array {
+    if array.is_empty() {
+        return Array::new();
+    }
+    if !array.list().is_small()
+        && let Some(shared) = array.share()
+    {
+        return shared;
+    }
+    if let Some(copy) = array.copy_of_flat_items() {
+        return copy;
+    }
+    match copy(Open::Items(array.iter()), array.list().size_of_copy()) {
+        Value::Array(copy) => copy,
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_) => Array::new(),
     }
 }
 
-/// Fills the deep containers among `copies`. Each copy has to be the [`outline`] of the value at the same position in
-/// `values`.
-pub(super) fn fill<'s, 'c>(values: impl Iterator<Item = &'s Value>, copies: impl Iterator<Item = &'c mut Value>) {
-    let mut pending: Vec<_> = unfilled(values, copies).collect();
-    while let Some(container) = pending.pop() {
-        match container {
-            Unfilled::Array(array, copy) => {
-                *copy = array.outline();
-                pending.extend(unfilled(array.iter(), copy.iter_mut()));
-            }
-            Unfilled::Object(object, copy) => {
-                *copy = object.outline();
-                pending.extend(unfilled(object.values(), copy.iter_mut().map(|(_, value)| value)));
-            }
-        }
+/// Copies an object, as [`clone_array`] copies an array.
+pub(super) fn clone_object(object: &Object) -> Object {
+    if object.is_empty() {
+        return Object::new();
+    }
+    if !object.list().is_small()
+        && let Some(shared) = object.share()
+    {
+        return shared;
+    }
+    if let Some(copy) = object.copy_of_flat_members() {
+        return copy;
+    }
+    match copy(Open::Members(object.as_slice().iter()), object.list().size_of_copy()) {
+        Value::Object(copy) => copy,
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => Object::new(),
     }
 }
 
-/// Returns the deep containers among `values`, each with its copy.
-fn unfilled<'s, 'c>(values: impl Iterator<Item = &'s Value>, copies: impl Iterator<Item = &'c mut Value>) -> impl Iterator<Item = Unfilled<'s, 'c>> {
-    let deep = values.zip(copies).filter(|(value, _)| is_deep(value));
-    deep.filter_map(|(value, copy)| match value {
-        Value::Array(array) => Some(Unfilled::Array(array, copy.as_array_mut()?)),
-        Value::Object(object) => Some(Unfilled::Object(object, copy.as_object_mut()?)),
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => None,
-    })
+/// The remaining parts of a container that is being copied.
+enum Open<'v> {
+    /// The items of an array.
+    Items(slice::Iter<'v, Value>),
+    /// The members of an object.
+    Members(slice::Iter<'v, Member>),
+}
+
+/// Copies a container and everything in it, about `size` bytes, into a block. Ends the program if there's no memory, as a `Vec` does.
+fn copy(container: Open<'_>, size: usize) -> Value {
+    try_copy(container, size).unwrap_or_else(|NoMemory| handle_alloc_error(Layout::new::<Value>()))
+}
+
+/// Copies a container and everything in it, about `size` bytes, into a block.
+fn try_copy(container: Open<'_>, size: usize) -> Result<Value, NoMemory> {
+    let mut room = Room::new();
+    let mut builder = ValueBuilder::for_copy(size, &mut room);
+    let mut around = Vec::new();
+    let mut open = container;
+    open_copy(&mut builder, &open)?;
+    loop {
+        let value = match &mut open {
+            Open::Items(items) => items.next(),
+            Open::Members(members) => match members.next() {
+                Some(member) => {
+                    builder.copy_of_key(member.key())?;
+                    Some(member.value())
+                }
+                None => None,
+            },
+        };
+        let inner = match value {
+            Some(Value::Null) => {
+                builder.null(0)?;
+                continue;
+            }
+            Some(Value::Bool(bool)) => {
+                builder.bool(*bool, 0)?;
+                continue;
+            }
+            Some(text @ (Value::Number(_) | Value::String(_))) => {
+                builder.copy_of_text(text)?;
+                continue;
+            }
+            Some(Value::Array(array)) => Open::Items(array.iter()),
+            Some(Value::Object(object)) => Open::Members(object.as_slice().iter()),
+            None => {
+                builder.close(0)?;
+                match around.pop() {
+                    Some(container) => open = container,
+                    None => return builder.finish().ok_or(NoMemory),
+                }
+                continue;
+            }
+        };
+        open_copy(&mut builder, &inner)?;
+        memory::push(&mut around, mem::replace(&mut open, inner))?;
+    }
+}
+
+/// Opens the copy of a container.
+fn open_copy(builder: &mut ValueBuilder<'_>, container: &Open<'_>) -> Result<(), NoMemory> {
+    match container {
+        Open::Items(_) => builder.open(Container::Array, 0),
+        Open::Members(_) => builder.open(Container::Object, 0),
+    }
 }
 
 /// Drops the deep containers among `values`. What's left in their place isn't deep.
@@ -90,9 +159,9 @@ fn unfilled<'s, 'c>(values: impl Iterator<Item = &'s Value>, copies: impl Iterat
 pub(super) fn release<'v>(values: impl Iterator<Item = &'v mut Value>) {
     for value in values {
         while is_deep(value) {
-            let mut container = value.take();
+            let mut container = mem::take(value);
             if let Some(first) = first_part(&mut container) {
-                *value = first.take();
+                *value = mem::take(first);
             }
             drop_behind_first(container);
         }
@@ -106,21 +175,21 @@ pub(super) fn release<'v>(values: impl Iterator<Item = &'v mut Value>) {
 fn drop_behind_first(mut container: Value) {
     loop {
         let Some(last) = later_part(&mut container) else {
-            match first_part(&mut container).map(Value::take) {
+            match first_part(&mut container).map(mem::take) {
                 Some(Value::Null) | None => return,
                 Some(around) => container = around,
             }
             continue;
         };
         if is_deep(last) {
-            let mut inner = last.take();
+            let mut inner = mem::take(last);
             if let Some(first) = first_part(&mut inner) {
-                *last = first.take();
+                *last = mem::take(first);
                 *first = container;
                 container = inner;
             }
         } else if let Some(array) = container.as_array_mut() {
-            array.pop();
+            array.drop_last();
         } else if let Some(object) = container.as_object_mut() {
             object.drop_last();
         }

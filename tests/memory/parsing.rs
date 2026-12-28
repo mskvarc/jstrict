@@ -4,7 +4,7 @@ use std::mem::size_of;
 
 use jstrict::{Document, ParseError, ParseErrorKind, ParseOptions, Value, ValueRef};
 
-use crate::allocator::{held, holding_at_most, most_held, spare_blocks_like_the_last, with_blocks_of};
+use crate::allocator::{Then, held, holding_at_most, most_held, spare_blocks_like_the_last, with_blocks_of, with_only};
 
 /// What the parser says of `text` if no block may have more than `largest` bytes.
 fn parse_with_blocks_of(largest: usize, text: &str) -> Result<(), (ParseErrorKind, usize)> {
@@ -84,15 +84,16 @@ fn a_value_whose_lists_find_no_memory_is_too_large() {
     }
 }
 
-/// The items wait in a list with room for 131,072, which has to be there beside the text and the list of half its size that it
-/// grows from, so 196,608 at once. Then the array wants room for its 100,001 items, which makes 231,073.
+/// The items take more than the text, and move whenever the memory that they are in is full.
 #[test]
 fn an_array_that_finds_no_memory_at_its_end_is_too_large() {
     let text = format!("[{}null]", "null,".repeat(100_000));
     let parse = || Value::parse(&text).map(drop);
     let with_room_for = |items: usize| parse_with_at_most(text.len() + items * size_of::<Value>(), parse);
-    assert_eq!(with_room_for(210_000), Err((ParseErrorKind::InputTooLarge, text.len())));
-    assert_eq!(with_room_for(235_000), Ok(()));
+    for items in [0, 50_000, 100_000] {
+        assert_eq!(with_room_for(items).map_err(|(kind, _)| kind), Err(ParseErrorKind::InputTooLarge));
+    }
+    assert_eq!(with_room_for(350_000), Ok(()));
 }
 
 /// A text of a size for which most lists have to grow, and with keys enough for an index.
@@ -167,6 +168,77 @@ fn a_parse_has_an_answer_at_every_limit() {
                 }
                 assert!((1..=STEPS).contains(&refused), "{name}: {refused}");
             }
+        }
+    }
+}
+
+/// The sampled limits above can miss a step, and a value in a block has several owners in the middle of one. So here every
+/// single block is refused once, alone and with all the later ones. What was there is given back, once and completely.
+#[test]
+fn a_parse_gives_everything_back_whichever_block_it_does_not_get() {
+    assert!(Document::parse("").is_err());
+    spare_blocks_like_the_last();
+    let ways: [Way; 4] = [
+        |options, text| options.parse_value(text).map(drop),
+        |options, text| options.clone().reject_duplicate_keys().parse_value(text).map(drop),
+        |options, text| options.clone().max_depth(4_000).max_values(100_000).parse_value(text).map(drop),
+        |options, text| options.parse_document(text).map(drop),
+    ];
+    let long = "a".repeat(100);
+    let part = format!(r#"{{"{long}":"{long}","a":["{long}",[1,"\n{long}",{{}}],"{long}"],"b":[[],{{"{long}":[7]}}]}}"#);
+    let flat = |count: usize| format!("[{}{part}]", (part.clone() + ",").repeat(count));
+    let nested = |depth: usize| [r#"[1,{"a":"#.repeat(depth), part.clone(), r#","b":[]}]"#.repeat(depth)].concat();
+    let large = |count: usize| {
+        let members: Vec<_> = (0..count).map(|number| format!(r#""{number}{long}":{part}"#)).collect();
+        format!("{{{}}}", members.join(","))
+    };
+    let own = [flat(0), flat(3), flat(60), nested(2), nested(100), large(20), large(60), format!("\"{long}\"")];
+    for (number, text) in own.into_iter().chain(texts().into_iter().map(|(_, text)| text)).enumerate() {
+        for (way, then) in (0..ways.len()).flat_map(|way| [(way, Then::Recovers), (way, Then::StaysOut)]) {
+            let expected = ways[way](&ParseOptions::new(), text.clone()).map_err(|error| error.kind());
+            let mut unneeded = 0;
+            for blocks in 0.. {
+                let buffer = text.clone();
+                let before = held() - buffer.capacity();
+                let (answer, asked) = with_only(blocks, then, || ways[way](&ParseOptions::new(), buffer));
+                let kind = answer.map_err(|error| error.kind());
+                assert_eq!(held(), before, "text {number}, {blocks} blocks, {then:?}: {kind:?}");
+                if !asked {
+                    break;
+                }
+                // If only one block is refused, a list can ask for a smaller one, and then the answer is the usual one. A
+                // document also stays as it is without memory for a smaller copy of its table. A duplicate key in front of
+                // another fault isn't looked for without memory, and then the other one is the answer.
+                let is_other_fault = expected == Err(ParseErrorKind::DuplicateKey) && kind.is_err();
+                // A value gives back what is left behind a long list, and keeps it if that's refused. That happens once at most.
+                // A value outside of a block asks for the place of an index at the end, and does without it.
+                unneeded += usize::from(matches!(then, Then::StaysOut) && kind == expected);
+                let is_optional = matches!(then, Then::Recovers) || way == 1 && kind.is_err() || unneeded == 1 || way == 3 || cfg!(jstrict_unshared);
+                assert!(
+                    kind == Err(ParseErrorKind::InputTooLarge) || is_optional && (kind == expected || is_other_fault),
+                    "text {number}, way {way}, {blocks} blocks, {then:?}: {kind:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The index of a large object is only there to save time, so without memory for it a lookup scans.
+#[test]
+fn a_lookup_finds_every_key_without_memory_for_an_index() {
+    let keys: Vec<_> = (0..200).map(|number| number.to_string()).collect();
+    let members: Vec<_> = keys.iter().map(|key| format!("{key:?}:{key}")).collect();
+    let text = format!("{{{}}}", members.join(","));
+    for blocks in 0..8 {
+        for then in [Then::StaysOut, Then::Recovers] {
+            let value = Value::parse(&text).unwrap();
+            let before = held();
+            let object = value.as_object().unwrap();
+            let find = || keys.iter().all(|key| object.get_last(key).is_some_and(|value| value.to_string() == *key));
+            let (found, _) = with_only(blocks, then, || keys.iter().all(|key| object.contains_key(key)) && !object.contains_key("a"));
+            assert!(found && find(), "{blocks} blocks, {then:?}");
+            drop(value);
+            assert!(held() < before);
         }
     }
 }

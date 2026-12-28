@@ -44,6 +44,9 @@ jobs:
           - name: scalar
             runs-on: ubuntu-24.04
             rustflags: --cfg jstrict_scalar
+          - name: unshared
+            runs-on: ubuntu-24.04
+            rustflags: --cfg jstrict_unshared
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install pinned toolchain

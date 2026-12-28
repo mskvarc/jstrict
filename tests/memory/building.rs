@@ -4,7 +4,7 @@ use std::mem::size_of;
 
 use jstrict::{Array, Object, RawValue, Str, Value};
 
-use crate::allocator::{held, most_held};
+use crate::allocator::{Then, held, most_held, spare_blocks_like_the_last, with_blocks_of, with_only};
 
 /// The bytes that `build` leaves with its answer.
 fn kept<T>(build: impl FnOnce() -> T) -> (T, usize) {
@@ -30,10 +30,13 @@ fn a_container_with_enough_room_asks_for_no_more() {
     assert_eq!((most, with_capacity.len(), reserved.len(), object.len()), (0, 100, 101, 40));
 }
 
-/// The most bytes that a text or a number keeps in place: three words, which are 24 bytes on a target with 64 bits.
-const IN_PLACE: usize = 3 * size_of::<usize>();
+/// The most bytes that a text or a number keeps in place, which are 24 bytes on a target with 64 bits.
+const IN_PLACE: usize = size_of::<Str>();
 
-/// A longer one takes its length and no more.
+/// The most bytes that the block of a parsed value takes besides what is in it.
+const BLOCK: usize = 128;
+
+/// A longer one takes its length and no more, and a block if it was parsed.
 #[test]
 fn a_short_text_takes_no_memory_of_its_own() {
     for length in 0..=IN_PLACE + 2 {
@@ -42,26 +45,125 @@ fn a_short_text_takes_no_memory_of_its_own() {
         let (string, bytes) = kept(|| Str::from(&*text));
         assert_eq!((string.as_str(), bytes), (&*text, expected), "{length}");
         let (value, bytes) = kept(|| Value::parse(format!("\"{text}\"")).unwrap());
-        assert_eq!((value.as_str(), bytes), (Some(&*text), expected), "{length}");
+        assert_eq!(value.as_str(), Some(&*text));
+        assert!(
+            (expected..=expected * (BLOCK + 1)).contains(&bytes) && bytes <= expected + BLOCK,
+            "{bytes} for {length}"
+        );
         let number = "1".repeat(length + 1);
         let (_, bytes) = kept(|| Value::parse(&number).unwrap());
-        assert_eq!(bytes, if length < IN_PLACE { 0 } else { length + 1 }, "{length}");
+        assert!(
+            if length < IN_PLACE {
+                bytes == 0
+            } else {
+                bytes > length && bytes <= length + BLOCK
+            },
+            "{bytes} for {length}"
+        );
     }
 }
 
-/// Every list of a value that was parsed is as long as it has to be.
+/// The room for a value that is parsed is a guess, which is right for a text that is the same everywhere.
 #[test]
-fn a_parsed_value_has_no_room_to_spare() {
-    for count in [1, 10, 1_000] {
-        let arrays = format!("[{}[0,0]]", "[0,0],".repeat(count - 1));
-        let (value, bytes) = kept(|| Value::parse(&arrays).unwrap());
-        assert_eq!(value.as_array().map(|array| array.len()), Some(count));
-        assert_eq!(bytes, 3 * count * size_of::<Value>(), "{count} arrays");
-        let objects = format!("[{}{{\"a\":0}}]", "{\"a\":0},".repeat(count - 1));
-        let (value, bytes) = kept(|| Value::parse(&objects).unwrap());
-        assert_eq!(value.as_array().map(|array| array.len()), Some(count));
-        assert!(bytes <= count * (2 * size_of::<Value>() + size_of::<Str>() + 64), "{bytes} for {count} objects");
+fn a_parsed_value_has_little_room_to_spare() {
+    let member = size_of::<Value>() + size_of::<Str>();
+    let long = "a".repeat(1_000);
+    for count in [1, 10, 1_000, 100_000] {
+        for (part, size) in [
+            ("[0,0]".to_owned(), 3 * size_of::<Value>()),
+            (r#"{"a":0}"#.to_owned(), size_of::<Value>() + member),
+            ("[[[[]]]]".to_owned(), 4 * size_of::<Value>()),
+            (format!("\"{long}\""), size_of::<Value>() + long.len()),
+        ] {
+            let text = format!("[{}{part}]", (part.clone() + ",").repeat(count - 1));
+            if text.len() > 10_000_000 {
+                continue;
+            }
+            let (value, bytes) = kept(|| Value::parse(&text).unwrap());
+            assert_eq!(value.as_array().map(|array| array.len()), Some(count));
+            // Each list has 8 bytes in front of it, and a block starts with four times the length of a small text.
+            let needed = count * (size + 32) + 32;
+            let most = (needed + needed / 4).max(4 * text.len().min(4_000)) + 17_000.min(needed);
+            assert!(bytes <= most + BLOCK, "{bytes} for {count} times {part:.20}, which needs {needed}");
+        }
     }
+}
+
+/// Such a list moves whenever its memory is full, and at the end what is behind it goes back.
+#[test]
+fn a_list_of_short_parts_has_no_room_to_spare() {
+    for count in [100, 700, 3_000, 40_000] {
+        for (part, size) in [("0", size_of::<Value>()), (r#""a":0"#, size_of::<Value>() + size_of::<Str>())] {
+            let parts = Vec::from_iter((0..count).map(|_| part)).join(",");
+            let (open, close) = if part == "0" { ('[', ']') } else { ('{', '}') };
+            for text in [format!("{open}{parts}{close}"), format!("[[{open}{parts}{close}],null]")] {
+                let (_, bytes) = kept(|| Value::parse(&text).unwrap());
+                let needed = count * size;
+                assert!(bytes <= needed + needed / 8 + 600, "{bytes} for {needed} in {text:.12}");
+            }
+        }
+    }
+}
+
+/// When such lists end, only the brackets of those around them are left of the text, but their parts are still to come.
+#[test]
+fn lists_that_end_together_share_their_blocks() {
+    let levels = 1_000;
+    // Where a block can't count its owners, each list and each long text has one of its own in the end.
+    let most = if cfg!(jstrict_unshared) { 110_000 } else { 100 };
+    // The block of an error is spared, as this is the last one.
+    assert!(Value::parse("").is_err());
+    spare_blocks_like_the_last();
+    for part in ["0,", r#""a text that is not short","#] {
+        let text = format!("{}[]{}", format!("[{}", part.repeat(100)).repeat(levels), "]".repeat(levels));
+        let (value, _) = with_only(most, Then::StaysOut, || Value::parse(&text));
+        assert_eq!(value.unwrap().as_array().unwrap().len(), 101, "{part}");
+    }
+}
+
+/// A list asks for twice its memory when it has to move, and for less if there isn't that much.
+#[test]
+fn a_list_grows_as_long_as_there_is_memory_for_it() {
+    for count in (10_000..20_000).step_by(700) {
+        let text = format!("[{}0{}]", "0,".repeat(count - 1), " ".repeat(8 * count));
+        let needed = count * size_of::<Value>();
+        let value = with_blocks_of(needed + needed / 7, || Value::parse(&text));
+        assert_eq!(value.unwrap().as_array().unwrap().len(), count);
+    }
+}
+
+/// A part that is small against the rest gets memory of its own when it is taken out or copied.
+#[test]
+fn a_small_part_of_a_large_value_keeps_little_memory() {
+    let part = r#"{"name":"a string that a value does not keep in place","list":[1,[2,3]]}"#;
+    let text = format!("[{}{part}]", (part.to_owned() + ",").repeat(9_999));
+    let parse = || Array::try_from(Value::parse(&text).unwrap()).unwrap();
+    let ways: [fn(Array) -> Value; 6] = [
+        |mut array| array[7].take(),
+        |mut array| array.remove(7),
+        |mut array| array.pop().unwrap(),
+        |mut array| array.swap_remove(7),
+        |array| array[7].clone(),
+        |array| array.into_iter().nth(7).unwrap(),
+    ];
+    for (number, way) in ways.into_iter().enumerate() {
+        let (value, bytes) = kept(|| way(parse()));
+        assert_eq!(value.to_string(), part);
+        assert!(bytes < 1_000, "{bytes} for way {number}");
+    }
+    // The same for a member of an object, and for its key.
+    let text = format!(r#"{{"part":{part},"a key that an object does not keep in place":{text}}}"#);
+    let (values, bytes) = kept(|| {
+        let mut object = Object::try_from(Value::parse(&text).unwrap()).unwrap();
+        let removed = object.remove_all("part").unwrap();
+        let (key, _) = object.into_iter().next().unwrap();
+        (removed, key)
+    });
+    assert_eq!(
+        (values.0.to_string(), &*values.1),
+        (part.to_owned(), "a key that an object does not keep in place")
+    );
+    assert!(bytes < 1_000, "{bytes}");
 }
 
 /// A text that is only checked needs one copy of itself. A decoded string or key is gone as soon as it has been looked at.

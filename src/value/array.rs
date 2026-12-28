@@ -1,14 +1,18 @@
 //! The array of a value.
 
-mod items;
+mod into_iter;
 
-use crate::value::{Value, array::items::Items};
-use alloc::vec::{self, Vec};
+pub use crate::value::array::into_iter::ArrayIntoIter;
+
+use crate::{
+    block::Block,
+    memory::NoMemory,
+    value::{Value, list::List, nesting},
+};
+use alloc::vec::Vec;
 use core::{
-    fmt,
-    iter::FusedIterator,
     ops::{Deref, DerefMut},
-    slice,
+    ptr::NonNull,
 };
 
 /// The items of a JSON array.
@@ -32,10 +36,9 @@ use core::{
 ///
 /// `Display` writes compact JSON, and `{:#}` indents it. Other flags have no effect. `==` and `Hash` work as for
 /// [`Value`].
-#[derive(Clone, Default)]
 pub struct Array {
     /// The items.
-    items: Items,
+    items: List<Value>,
 }
 
 impl Array {
@@ -49,7 +52,7 @@ impl Array {
     /// ```
     #[must_use]
     pub const fn new() -> Array {
-        Array { items: Items::new(Vec::new()) }
+        Array { items: List::new() }
     }
 
     /// Creates an empty array with space for at least `capacity` items.
@@ -85,7 +88,7 @@ impl Array {
     ///
     /// Panics if the space would take more than `isize::MAX` bytes.
     pub fn reserve(&mut self, additional: usize) {
-        self.items.reserve(additional);
+        self.items.lend().reserve(additional);
     }
 
     /// Appends an item.
@@ -99,7 +102,7 @@ impl Array {
     /// assert_eq!(items.to_string(), r#"[true,{"id":7}]"#);
     /// ```
     pub fn push(&mut self, value: impl Into<Value>) {
-        self.items.push(value.into());
+        self.items.lend_to_grow().push(value.into());
     }
 
     /// Removes the last item and returns it, or `None` if the array is empty.
@@ -112,7 +115,7 @@ impl Array {
     /// assert_eq!(ids.len(), 1);
     /// ```
     pub fn pop(&mut self) -> Option<Value> {
-        self.items.pop()
+        self.items.pop().map(Value::settle)
     }
 
     /// Inserts an item at `index` and moves the later ones back.
@@ -129,7 +132,7 @@ impl Array {
     ///
     /// Panics if `index` is greater than the number of items.
     pub fn insert(&mut self, index: usize, value: impl Into<Value>) {
-        self.items.insert(index, value.into());
+        self.items.lend_to_grow().insert(index, value.into());
     }
 
     /// Removes the item at `index` and returns it. The later items move forward.
@@ -146,7 +149,7 @@ impl Array {
     ///
     /// Panics if there's no item at `index`.
     pub fn remove(&mut self, index: usize) -> Value {
-        self.items.remove(index)
+        self.items.remove(index).map(Value::settle).unwrap_or_default()
     }
 
     /// Removes the item at `index` and returns it. The last item takes its place.
@@ -165,7 +168,9 @@ impl Array {
     ///
     /// Panics if there's no item at `index`.
     pub fn swap_remove(&mut self, index: usize) -> Value {
-        self.items.swap_remove(index)
+        let last = self.items.len().saturating_sub(1);
+        self.items.as_mut_slice().swap(index, last);
+        self.items.pop().map(Value::settle).unwrap_or_default()
     }
 
     /// Keeps the first `len` items and drops the rest.
@@ -178,7 +183,7 @@ impl Array {
     /// assert_eq!(ids.to_string(), "[0,1]");
     /// ```
     pub fn truncate(&mut self, len: usize) {
-        self.items.truncate(len);
+        self.items.lend().truncate(len);
     }
 
     /// Drops all items.
@@ -191,7 +196,7 @@ impl Array {
     /// assert!(ids.is_empty());
     /// ```
     pub fn clear(&mut self) {
-        self.items.clear();
+        self.items.lend().clear();
     }
 
     /// Keeps the items for which `keep` returns true, in order, and drops the rest.
@@ -204,7 +209,7 @@ impl Array {
     /// assert_eq!(items.to_string(), "[1,2]");
     /// ```
     pub fn retain(&mut self, keep: impl FnMut(&Value) -> bool) {
-        self.items.retain(keep);
+        self.items.lend().retain(keep);
     }
 
     /// Returns the items as a `Vec`.
@@ -217,26 +222,81 @@ impl Array {
     /// ```
     #[must_use]
     pub fn into_vec(self) -> Vec<Value> {
-        self.items.into_list()
+        self.items.into_vec()
     }
 
-    /// A copy in which every deep container is empty, for [`fill`](crate::value::nesting::fill).
-    pub(super) fn outline(&self) -> Array {
-        Array { items: self.items.outline() }
+    /// Returns an array whose items lie in a block.
+    ///
+    /// # Safety
+    ///
+    /// As for `List::frozen`.
+    #[expect(unsafe_code, reason = "a block is filled before there's a list of it")]
+    #[inline]
+    pub(super) unsafe fn frozen(items: NonNull<Value>, count: usize, block: Block) -> Array {
+        Array {
+            // SAFETY: as the caller promises.
+            items: unsafe { List::frozen(items, count, block) },
+        }
+    }
+
+    /// Moves the items out of their block, as `List::leave_block` does.
+    ///
+    /// # Safety
+    ///
+    /// As for `List::leave_block`.
+    #[expect(unsafe_code, reason = "the items don't become owners by this")]
+    pub(super) unsafe fn leave_block(&mut self) -> Result<(), NoMemory> {
+        // SAFETY: as the caller promises.
+        unsafe { self.items.leave_block() }
+    }
+
+    /// Returns the list of the items.
+    #[inline]
+    pub(super) fn list(&self) -> &List<Value> {
+        &self.items
+    }
+
+    /// Drops the last item, for [`release`](crate::value::nesting::release).
+    pub(super) fn drop_last(&mut self) {
+        self.items.pop();
+    }
+
+    /// Returns an array of its own with a copy of the items, or `None` if one of them has parts.
+    pub(super) fn copy_of_flat_items(&self) -> Option<Array> {
+        self.items.copy_of_flat_parts().map(|items| Array { items })
+    }
+
+    /// Returns a second array with the same items, if they're frozen.
+    pub(super) fn share(&self) -> Option<Array> {
+        self.items.share().map(|items| Array { items })
+    }
+}
+
+impl Clone for Array {
+    fn clone(&self) -> Array {
+        nesting::clone_array(self)
+    }
+}
+
+impl Default for Array {
+    fn default() -> Array {
+        Array::new()
     }
 }
 
 impl Deref for Array {
     type Target = [Value];
 
+    #[inline]
     fn deref(&self) -> &[Value] {
-        &self.items
+        self.items.as_slice()
     }
 }
 
 impl DerefMut for Array {
+    #[inline]
     fn deref_mut(&mut self) -> &mut [Value] {
-        &mut self.items
+        self.items.as_mut_slice()
     }
 }
 
@@ -256,7 +316,7 @@ impl AsMut<[Value]> for Array {
 /// collect it or turn it into a [`Value`].
 impl From<Vec<Value>> for Array {
     fn from(items: Vec<Value>) -> Array {
-        Array { items: Items::new(items) }
+        Array { items: List::from_vec(items) }
     }
 }
 
@@ -308,81 +368,6 @@ impl<T: Into<Value>> FromIterator<T> for Array {
 
 impl<T: Into<Value>> Extend<T> for Array {
     fn extend<I: IntoIterator<Item = T>>(&mut self, items: I) {
-        self.items.extend(items.into_iter().map(Into::into));
+        self.items.lend_to_grow().extend(items.into_iter().map(Into::into));
     }
 }
-
-impl IntoIterator for Array {
-    type Item = Value;
-    type IntoIter = ArrayIntoIter;
-
-    fn into_iter(self) -> ArrayIntoIter {
-        ArrayIntoIter {
-            items: self.into_vec().into_iter(),
-        }
-    }
-}
-
-impl<'a> IntoIterator for &'a Array {
-    type Item = &'a Value;
-    type IntoIter = slice::Iter<'a, Value>;
-
-    fn into_iter(self) -> slice::Iter<'a, Value> {
-        self.iter()
-    }
-}
-
-impl<'a> IntoIterator for &'a mut Array {
-    type Item = &'a mut Value;
-    type IntoIter = slice::IterMut<'a, Value>;
-
-    fn into_iter(self) -> slice::IterMut<'a, Value> {
-        self.iter_mut()
-    }
-}
-
-/// An iterator that moves the items out of an [`Array`], in order.
-///
-/// ```
-/// use jstrict::{Array, Str};
-///
-/// let names: Array = ["Ada", "Grace"].into_iter().collect();
-/// let names: Vec<Str> = names
-///     .into_iter()
-///     .filter_map(|name| name.try_into().ok())
-///     .collect();
-/// assert_eq!(names, ["Ada", "Grace"]);
-/// ```
-#[derive(Clone)]
-pub struct ArrayIntoIter {
-    /// The remaining items.
-    items: vec::IntoIter<Value>,
-}
-
-impl fmt::Debug for ArrayIntoIter {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_list().entries(self.items.as_slice()).finish()
-    }
-}
-
-impl Iterator for ArrayIntoIter {
-    type Item = Value;
-
-    fn next(&mut self) -> Option<Value> {
-        self.items.next()
-    }
-
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        self.items.size_hint()
-    }
-}
-
-impl DoubleEndedIterator for ArrayIntoIter {
-    fn next_back(&mut self) -> Option<Value> {
-        self.items.next_back()
-    }
-}
-
-impl ExactSizeIterator for ArrayIntoIter {}
-
-impl FusedIterator for ArrayIntoIter {}

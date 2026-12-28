@@ -5,7 +5,6 @@
 //! once and in a fixed size, such as the block of its error, doesn't go through here.
 
 use alloc::{boxed::Box, collections, string::String, vec::Vec};
-use core::ops::{Deref, DerefMut};
 
 /// There's no memory for something that a text needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,50 +19,6 @@ impl From<collections::TryReserveError> for NoMemory {
 impl From<hashbrown::TryReserveError> for NoMemory {
     fn from(_: hashbrown::TryReserveError) -> NoMemory {
         NoMemory
-    }
-}
-
-/// A value in a block of its own.
-///
-/// It's a `Box` that can be created without ending the program if there's no memory. In safe code that only works for a
-/// list, so the block is a list of one part.
-#[derive(Clone)]
-pub(crate) struct Block<T>(Box<[T; 1]>);
-
-impl<T> Block<T> {
-    /// Moves `value` into a block.
-    pub(crate) fn new(value: T) -> Block<T> {
-        Block(Box::new([value]))
-    }
-
-    /// Moves `value` into a block. Fails if there's no memory for one.
-    pub(crate) fn try_new(value: T) -> Result<Block<T>, NoMemory> {
-        let mut one = list(1)?;
-        one.push(value);
-        one.try_into().map(Block).map_err(|_| NoMemory)
-    }
-
-    /// Returns the block itself, for a holder that keeps it behind a pointer.
-    pub(crate) fn into_box(self) -> Box<[T; 1]> {
-        self.0
-    }
-}
-
-impl<T> Deref for Block<T> {
-    type Target = T;
-
-    #[inline]
-    fn deref(&self) -> &T {
-        let [value] = &*self.0;
-        value
-    }
-}
-
-impl<T> DerefMut for Block<T> {
-    #[inline]
-    fn deref_mut(&mut self) -> &mut T {
-        let [value] = &mut *self.0;
-        value
     }
 }
 
@@ -128,10 +83,12 @@ pub(crate) fn boxed(text: &str) -> Result<Box<str>, NoMemory> {
     copy(text, 0).map(String::into_boxed_str)
 }
 
-/// Moves the parts from `start` on out of `parts` and into a list of their own, which has no spare capacity.
-#[inline]
-pub(crate) fn split_off<T>(parts: &mut Vec<T>, start: usize) -> Result<Vec<T>, NoMemory> {
-    let mut own = list(parts.len() - start)?;
-    own.extend(parts.drain(start..));
-    Ok(own)
+/// Moves `value` into a block of its own.
+///
+/// In safe code only a list can ask for a block that may not be there, so it's a list of one part. That has the same
+/// layout as the part.
+pub(crate) fn one<T>(value: T) -> Result<Box<[T; 1]>, NoMemory> {
+    let mut one = list(1)?;
+    one.push(value);
+    one.try_into().map_err(|_| NoMemory)
 }

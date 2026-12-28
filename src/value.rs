@@ -8,12 +8,14 @@
 mod array;
 mod builder;
 mod conversion;
+mod list;
 mod lookup;
 mod nesting;
 mod object;
 mod pointer;
 mod sort;
 mod str;
+mod unshared;
 
 pub use crate::value::{
     array::{Array, ArrayIntoIter},
@@ -21,13 +23,14 @@ pub use crate::value::{
     str::Str,
 };
 pub(crate) use crate::value::{
-    builder::ValueBuilder,
-    object::{Matches, ObjectMembers},
+    builder::{Room, ValueBuilder},
+    object::{Matches, Member, ObjectMembers},
 };
 
 use crate::{
     kind::Kind,
     number::{Number, NumberBuf},
+    value::list::Part,
 };
 use core::mem;
 
@@ -92,6 +95,32 @@ use core::mem;
 /// You can't compare with a float, because the decimal `0.1` and the float written as `0.1` are two different numbers.
 /// Get a float to compare from [`Number::to_f64`] or [`Number::to_f64_rounded`].
 ///
+/// # Memory
+///
+/// A value that was parsed keeps its strings, arrays and objects in one piece of memory, and so does a copy of a value
+/// with other values inside. That makes parsing and dropping fast, and `clone` takes the same short time for a value of
+/// any size, because the copy refers to the same memory until one of the two is changed.
+///
+/// If you keep a small part of a large value, it doesn't keep the rest in memory. `clone`, [`take`](Value::take), the
+/// `remove` methods and `into_iter` give you a part with memory of its own, unless the whole takes less than 16 KB or
+/// less than four times the memory of the part. `mem::take` and `mem::replace` can't do that. So a part that you move
+/// out of a `&mut Value` with them, or after you have changed something in it, can keep the memory of the whole value.
+/// Its `clone` doesn't.
+///
+/// ```
+/// use jstrict::{Array, Value};
+///
+/// let text = format!(
+///     "[{}]",
+///     vec![r#"{"name": "Ada", "born": 1815}"#; 1000].join(",")
+/// );
+/// let mut people = Array::try_from(Value::parse(&text)?)?;
+/// let first = people.swap_remove(0);
+/// drop(people); // This frees nearly everything.
+/// assert_eq!(first.to_string(), r#"{"name":"Ada","born":1815}"#);
+/// # Ok::<(), jstrict::Error>(())
+/// ```
+///
 /// # In other formats
 ///
 /// With the `serde` feature you can convert a value to and from any self-describing serde format, and the same goes for
@@ -106,7 +135,7 @@ use core::mem;
 /// - A text format rounds a decimal before jstrict sees it, so a value refuses every decimal from one, even `1.5`. That
 ///   includes a field in a type of yours that such a format reads. Decimals from a binary format are fine.
 /// - Other formats can hold a value of up to 128 levels.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub enum Value {
     /// The literal `null`, which is also the default.
     #[default]
@@ -284,6 +313,8 @@ impl Value {
 
     /// Takes the value out and leaves `null` in its place.
     ///
+    /// A small part of a large value gets [memory of its own](Value#memory).
+    ///
     /// ```
     /// use jstrict::json;
     ///
@@ -294,7 +325,72 @@ impl Value {
     /// ```
     #[must_use = "assign `Value::Null` to drop the value"]
     pub fn take(&mut self) -> Value {
-        mem::take(self)
+        mem::take(self).settle()
+    }
+
+    /// Returns the value as one that lives on its own. If it's small against the block that it would keep alive, that's
+    /// a copy.
+    #[inline]
+    pub(crate) fn settle(self) -> Value {
+        let is_small = match &self {
+            Value::Null | Value::Bool(_) => false,
+            Value::Number(number) => number.text().is_small(),
+            Value::String(string) => string.text().is_small(),
+            Value::Array(array) => array.list().is_small(),
+            Value::Object(object) => object.list().is_small(),
+        };
+        if is_small { Value::from(&self) } else { self }
+    }
+}
+
+impl Clone for Value {
+    #[inline]
+    fn clone(&self) -> Value {
+        match self {
+            Value::Null => Value::Null,
+            Value::Bool(bool) => Value::Bool(*bool),
+            Value::Number(number) => Value::Number(number.clone()),
+            Value::String(string) => Value::String(string.clone()),
+            Value::Array(array) => Value::Array(array.clone()),
+            Value::Object(object) => Value::Object(object.clone()),
+        }
+    }
+}
+
+impl Part for Value {
+    #[inline]
+    fn owners(&self) -> usize {
+        match self {
+            Value::Null | Value::Bool(_) => 0,
+            Value::Number(number) => number.text().owners(),
+            Value::String(string) => string.text().owners(),
+            Value::Array(array) => usize::from(!array.list().is_heap()),
+            Value::Object(object) => usize::from(!object.list().is_heap()),
+        }
+    }
+
+    #[inline]
+    fn is_flat(&self) -> bool {
+        match self {
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => true,
+            Value::Array(array) => array.is_empty(),
+            Value::Object(object) => object.is_empty(),
+        }
+    }
+
+    #[inline]
+    fn is_bare(&self) -> bool {
+        match self {
+            Value::Null | Value::Bool(_) => true,
+            Value::Number(number) => number.text().is_short(),
+            Value::String(string) => string.text().is_short(),
+            Value::Array(array) => array.list().is_new(),
+            Value::Object(object) => object.list().is_new(),
+        }
+    }
+
+    fn release(parts: &mut [Value]) {
+        nesting::release(parts.iter_mut());
     }
 }
 
@@ -306,12 +402,15 @@ mod tests {
     };
 
     /// Every tree pays for these sizes, so they only change on purpose. The three words of a [`Str`] are what lets a
-    /// short text stay inline.
+    /// short text stay inline, and a target with 32 bits gives it one more.
     #[test]
     fn a_value_takes_four_words() {
         let words = |size: usize| size / size_of::<usize>();
-        assert_eq!([size_of::<Str>(), size_of::<NumberBuf>(), size_of::<Array>()].map(words), [3, 3, 3]);
-        assert_eq!([size_of::<Object>(), size_of::<Value>(), size_of::<Option<Value>>()].map(words), [4, 4, 4]);
+        let parts = [size_of::<Str>(), size_of::<NumberBuf>(), size_of::<Array>()].map(words);
+        let whole = [size_of::<Object>(), size_of::<Value>(), size_of::<Option<Value>>()].map(words);
+        let is_wide = size_of::<usize>() == 8;
+        assert_eq!(parts, if is_wide { [3, 3, 3] } else { [4, 4, 3] });
+        assert_eq!(whole, if is_wide { [4, 4, 4] } else { [5, 6, 6] });
     }
 
     /// One value of each kind, none of them empty.

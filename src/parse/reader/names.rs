@@ -68,7 +68,7 @@ impl<'a> Names<'a> {
         let is_marked = object.marks & mark != 0;
         object.marks |= mark;
         if is_marked && object.index.is_none() && known.len() >= SEARCH_INDEXED_FROM {
-            object.index = Some(Index::try_new(known.iter().map(|(key, _)| &**key), key_of).map_err(no_memory)?);
+            object.index = Some(Index::new(known.iter().map(|(key, _)| &**key), key_of).map_err(no_memory)?);
         }
         let earlier = match &object.index {
             _ if !is_marked => None,

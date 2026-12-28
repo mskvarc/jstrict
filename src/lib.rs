@@ -158,6 +158,7 @@ extern crate std;
 
 #[doc(hidden)]
 pub mod __private;
+mod block;
 pub mod canonical;
 mod compare;
 mod document;

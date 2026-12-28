@@ -6,16 +6,30 @@
 mod edit;
 mod iter;
 mod lookup;
+mod member;
 mod members;
 
 pub use crate::value::object::iter::{ObjectGetAll, ObjectIntoIter, ObjectIter, ObjectIterMut, ObjectKeys, ObjectValues, ObjectValuesMut};
-pub(crate) use crate::value::object::{iter::ObjectMembers, members::Matches};
+pub(crate) use crate::value::object::{
+    iter::ObjectMembers,
+    member::Member,
+    members::{Matches, OBJECT_INDEXED_FROM},
+};
 
 use crate::{
+    block::Block,
+    index::IndexSlot,
     memory::NoMemory,
-    value::{Str, Value, object::members::Members},
+    value::{
+        Str,
+        Value,
+        list::List,
+        nesting,
+        object::{member::Count, members::Members},
+    },
 };
 use alloc::vec::Vec;
+use core::{ptr::NonNull, slice};
 
 /// The members of a JSON object, in order.
 ///
@@ -61,7 +75,7 @@ use alloc::vec::Vec;
 /// `Display` writes compact JSON, and `{:#}` indents it. Other flags have no effect. `==` and `Hash` work as for
 /// [`Value`].
 #[doc(alias = "Map")]
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct Object {
     /// The members, in order.
     members: Members,
@@ -220,27 +234,67 @@ impl Object {
         ObjectValuesMut::new(self.iter_mut())
     }
 
-    /// The object with the members of `list`, in order. Fails if the allocation of its index does.
+    /// Returns an object whose members lie in a block.
     ///
-    /// # Panics
+    /// # Safety
     ///
-    /// Panics if there are more than `u32::MAX`.
+    /// As for `Members::frozen`.
+    #[expect(unsafe_code, reason = "a block is filled before there's a list of it")]
     #[inline]
-    pub(super) fn from_members(list: Vec<(Str, Value)>) -> Result<Object, NoMemory> {
-        let members = Members::try_from_list(list)?;
-        Ok(Object { members })
+    pub(super) unsafe fn frozen(items: NonNull<Member>, count: usize, block: Block, slot: *mut IndexSlot) -> Object {
+        Object {
+            // SAFETY: as the caller promises.
+            members: unsafe { Members::frozen(items, count, block, slot) },
+        }
+    }
+
+    /// Moves the members out of their block, as `Members::leave_block` does.
+    ///
+    /// # Safety
+    ///
+    /// As for `List::leave_block`.
+    #[expect(unsafe_code, reason = "the members don't become owners by this")]
+    pub(super) unsafe fn leave_block(&mut self) -> Result<(), NoMemory> {
+        // SAFETY: as the caller promises.
+        unsafe { self.members.leave_block() }
+    }
+
+    /// Returns the members for changes. The caller may only change a key to one with the same text.
+    pub(super) fn members_mut(&mut self) -> slice::IterMut<'_, Member> {
+        self.members.as_mut_slice().iter_mut()
+    }
+
+    /// Returns the list of the members.
+    #[inline]
+    pub(super) fn list(&self) -> &List<Member, Count> {
+        self.members.list()
+    }
+
+    /// Returns the members as they're stored.
+    #[inline]
+    pub(super) fn as_slice(&self) -> &[Member] {
+        self.members.as_slice()
+    }
+
+    /// Returns an object of its own with a copy of the members, or `None` if one of the values has parts.
+    pub(super) fn copy_of_flat_members(&self) -> Option<Object> {
+        self.members.copy_of_flat_members().map(|members| Object { members })
+    }
+
+    /// Returns a second object with the same members, if they're frozen.
+    pub(super) fn share(&self) -> Option<Object> {
+        self.members.share().map(|members| Object { members })
     }
 
     /// Drops the last member, for [`release`](crate::value::nesting::release).
     pub(super) fn drop_last(&mut self) {
         self.members.drop_last();
     }
+}
 
-    /// A copy in which every deep container is empty, for [`fill`](crate::value::nesting::fill).
-    pub(super) fn outline(&self) -> Object {
-        Object {
-            members: self.members.outline(),
-        }
+impl Clone for Object {
+    fn clone(&self) -> Object {
+        nesting::clone_object(self)
     }
 }
 
@@ -252,7 +306,13 @@ impl Object {
 /// Panics if there are more than `u32::MAX` pairs.
 impl<K: Into<Str>, V: Into<Value>> FromIterator<(K, V)> for Object {
     fn from_iter<I: IntoIterator<Item = (K, V)>>(members: I) -> Object {
-        let list = members.into_iter().map(|(key, value)| (key.into(), value.into())).collect();
+        let list = members
+            .into_iter()
+            .map(|(key, value)| Member {
+                key: key.into(),
+                value: value.into(),
+            })
+            .collect();
         Object {
             members: Members::from_list(list),
         }

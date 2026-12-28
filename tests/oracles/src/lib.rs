@@ -10,13 +10,14 @@
 //! but short texts.
 //!
 //! [`layout`], [`equality`], [`canonical`](mod@canonical) and [`float_text`] are references in the same sense, for writing,
-//! for `==`, for RFC 8785 and for the text of floats. [`pointer`] follows a path by RFC 6901. [`pairs`] makes texts to compare, and [`representations`] compares a
+//! for `==`, for RFC 8785 and for the text of floats. [`pointer`] follows a path by RFC 6901. [`pairs`] makes texts to compare, [`edits`] changes values in every way there is, and [`representations`] compares a
 //! document of jstrict with its value, through every method that reads them. [`subject::SUBJECT`] says what the test suites
 //! judge.
 
 pub mod abnf;
 pub mod canonical;
 pub mod difference;
+pub mod edits;
 pub mod equality;
 pub mod event;
 pub mod float_text;

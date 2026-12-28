@@ -15,7 +15,7 @@ pub(super) use crate::parse::build::{
     value::ValueOfText,
 };
 
-use crate::{document::Decoded, kind::Container, memory::NoMemory};
+use crate::{document::Decoded, inline_text::Text, kind::Container, memory::NoMemory};
 
 /// Something that's built from a text while the parser reads it.
 ///
@@ -36,17 +36,17 @@ pub(super) trait Build {
     /// Adds `true` or `false`.
     fn bool(&mut self, bool: bool, start: usize, end: usize) -> Result<(), NoMemory>;
 
-    /// Adds a number.
-    fn number(&mut self, start: usize, end: usize) -> Result<(), NoMemory>;
+    /// Adds a number, whose text is `text`.
+    fn number(&mut self, text: Text<'_>, start: usize, end: usize) -> Result<(), NoMemory>;
 
-    /// Adds a string without an escape, which can be used exactly as it is in the text.
-    fn string(&mut self, start: usize, end: usize) -> Result<(), NoMemory>;
+    /// Adds a string without an escape. `text` is what is between its quotation marks.
+    fn string(&mut self, text: Text<'_>, start: usize, end: usize) -> Result<(), NoMemory>;
 
     /// Adds a string with an escape. Its decoded form is number `decoded` among the decoded strings.
     fn escaped_string(&mut self, decoded: u32, start: usize, end: usize) -> Result<(), NoMemory>;
 
-    /// Adds a key without an escape, which can be used exactly as it is in the text.
-    fn key(&mut self, start: usize, end: usize) -> Result<(), NoMemory>;
+    /// Adds a key without an escape. `text` is what is between its quotation marks.
+    fn key(&mut self, text: Text<'_>, start: usize, end: usize) -> Result<(), NoMemory>;
 
     /// Adds a key with an escape. Its decoded form is number `decoded` among the decoded strings.
     fn escaped_key(&mut self, decoded: u32, start: usize, end: usize) -> Result<(), NoMemory>;
