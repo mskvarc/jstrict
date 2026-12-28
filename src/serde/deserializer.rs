@@ -16,7 +16,7 @@ mod variant;
 
 use crate::{
     error::Error,
-    serde::{depth::Depth, deserializer::variant::Variant, json_text, recognition::Questions},
+    serde::{depth::Depth, deserializer::variant::Variant, json_text, plain_number::Decimals, recognition::Questions},
     value_ref::{ValueRef, View},
 };
 use serde_core::{
@@ -45,6 +45,8 @@ pub struct Deserializer<'a> {
     value: ValueRef<'a>,
     /// How deep it is in the whole value.
     depth: Depth,
+    /// What a type gets that takes any number, for one that no Rust number stands for.
+    decimals: Decimals,
     /// How the crate's types recognize this deserializer.
     questions: Questions,
 }
@@ -63,14 +65,53 @@ impl<'a> Deserializer<'a> {
     /// ```
     #[must_use]
     pub fn new(value: impl Into<ValueRef<'a>>) -> Deserializer<'a> {
-        Deserializer::at(value.into(), Depth::of_a_type())
+        Deserializer::at(value.into(), Depth::of_a_type(), Decimals::Exact)
+    }
+
+    /// Gives a type that takes any number the nearest `f64`, if no Rust number is exactly the one in the JSON.
+    ///
+    /// Without it, that's an error. A field of the type `f64` gets the nearest one anyway, and a [`Number`], a
+    /// [`Value`] or an integer the exact one, so this only matters for types that take whatever comes. Those are the
+    /// value types of other crates such as `serde_json::Value`, visitors that call `deserialize_any`, and everything
+    /// inside of an enum with `serde(untagged)` or beside a field with `serde(flatten)`, where even a [`Number`] is
+    /// rounded. An integer that needs more than 64 bits becomes an `f64` too, because most of these types have nothing
+    /// larger. A number past the range of an `f64` is still an error.
+    ///
+    /// ```
+    /// use jstrict::{Deserializer, Document};
+    /// use serde::Deserialize;
+    ///
+    /// #[derive(Deserialize)]
+    /// #[serde(untagged)]
+    /// enum Position {
+    ///     Named(String),
+    ///     At(f64, f64),
+    /// }
+    ///
+    /// let doc = Document::parse("[122.416294033786585, 37.8]")?;
+    /// match Position::deserialize(Deserializer::new(&doc).rounded())? {
+    ///     Position::At(x, y) => assert_eq!((x, y), (122.41629403378658, 37.8)),
+    ///     Position::Named(name) => panic!("{name} is a name"),
+    /// }
+    /// # Ok::<(), jstrict::Error>(())
+    /// ```
+    ///
+    /// [`Number`]: crate::Number
+    /// [`Value`]: crate::Value
+    #[must_use]
+    pub fn rounded(self) -> Deserializer<'a> {
+        Deserializer {
+            decimals: Decimals::Rounded,
+            ..self
+        }
     }
 
     /// Creates a deserializer for a part at `depth`.
-    fn at(value: ValueRef<'a>, depth: Depth) -> Deserializer<'a> {
+    fn at(value: ValueRef<'a>, depth: Depth, decimals: Decimals) -> Deserializer<'a> {
         Deserializer {
             value,
             depth,
+            decimals,
             questions: Questions::default(),
         }
     }
@@ -93,10 +134,10 @@ impl<'a> Deserializer<'a> {
         match self.value.view() {
             View::Null => visitor.visit_unit(),
             View::Bool(bool) => visitor.visit_bool(bool),
-            View::Number(number) => number::show(number, visitor),
+            View::Number(number) => number::show(number, self.decimals, visitor),
             View::String(string) => visitor.visit_borrowed_str(string),
-            View::Array(array) => containers::show_items(array, self.inside()?, visitor),
-            View::Object(object) => containers::show_members(object, self.inside()?, visitor),
+            View::Array(array) => containers::show_items(array, self.inside()?, self.decimals, visitor),
+            View::Object(object) => containers::show_members(object, self.inside()?, self.decimals, visitor),
         }
     }
 
@@ -108,7 +149,7 @@ impl<'a> Deserializer<'a> {
     /// Returns the deserializer for the same value inside an option or a newtype struct.
     fn wrapped(&self) -> Result<Deserializer<'a>, Error> {
         let depth = self.depth.wrapped().map_err(Error::custom)?;
-        Ok(Deserializer::at(self.value, depth))
+        Ok(Deserializer::at(self.value, depth, self.decimals))
     }
 }
 
@@ -176,7 +217,7 @@ impl<'de> SerdeDeserializer<'de> for Deserializer<'de> {
     }
 
     fn deserialize_enum<V: Visitor<'de>>(self, _name: &'static str, _variants: &'static [&'static str], visitor: V) -> Result<V::Value, Error> {
-        self.locate(|value| match Variant::of(value.value, value.depth)? {
+        self.locate(|value| match Variant::of(value.value, value.depth, value.decimals)? {
             Some(variant) => visitor.visit_enum(variant),
             None => value.show(visitor),
         })

@@ -10,24 +10,26 @@ use crate::{
     number::Number,
     serde::{
         buffer,
-        plain_number::{NoPlainNumber, PlainInteger},
+        plain_number::{Decimals, NoPlainNumber, PlainInteger},
     },
 };
 use alloc::{format, string::ToString};
 use serde_core::de::{Error as _, Unexpected, Visitor};
 
 /// Shows `number` to a visitor that accepts anything.
-pub(super) fn show<'de, V: Visitor<'de>>(number: &Number, visitor: V) -> Result<V::Value, Error> {
+pub(super) fn show<'de, V: Visitor<'de>>(number: &Number, decimals: Decimals, visitor: V) -> Result<V::Value, Error> {
     let is_buffer = buffer::is_buffer::<V::Value>();
-    // A buffer can't hold 128-bit integers.
-    let integer = PlainInteger::of(number).filter(|integer| !is_buffer || integer.has_64_bits());
+    // A buffer can't hold 128-bit integers, and hardly a type that takes any number can.
+    let has_large_integers = !is_buffer && decimals == Decimals::Exact;
+    let integer = PlainInteger::of(number).filter(|integer| has_large_integers || integer.has_64_bits());
     if let Some(integer) = integer {
         return show_plain_integer(integer, visitor);
     }
-    match number.to_f64() {
-        Some(float) => visitor.visit_f64(float),
-        None if is_buffer => buffer::show_text(number, visitor),
-        None => Err(refused(&NoPlainNumber(number).to_string(), &visitor)),
+    match (number.to_f64(), decimals) {
+        (Some(float), _) => visitor.visit_f64(float),
+        (None, Decimals::Rounded) => show_as_f64(number, visitor),
+        (None, Decimals::Exact) if is_buffer => buffer::show_text(number, visitor),
+        (None, Decimals::Exact) => Err(refused(&NoPlainNumber(number).to_string(), &visitor)),
     }
 }
 
@@ -52,7 +54,7 @@ pub(super) fn show_as_integer<'de, V: Visitor<'de>>(number: &Number, visitor: V)
         .or_else(|| number.to_i128().map(PlainInteger::I128));
     match integer {
         Some(integer) => show_plain_integer(integer, visitor),
-        None => show(number, visitor),
+        None => show(number, Decimals::Exact, visitor),
     }
 }
 

@@ -5,15 +5,20 @@ use crate::{
     serde::{
         depth::Depth,
         deserializer::{Deserializer, key::Key},
+        plain_number::Decimals,
     },
     value_ref::{ArrayRef, ArrayRefIter, Member, ObjectRef, ObjectRefMembers},
 };
 use alloc::string::ToString;
 use serde_core::de::{DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
 
-/// Shows the items of `array` to a visitor. `depth` is the depth of the items.
-pub(super) fn show_items<'de, V: Visitor<'de>>(array: ArrayRef<'de>, depth: Depth, visitor: V) -> Result<V::Value, Error> {
-    let mut items = Items { rest: array.iter(), depth };
+/// Shows the items of `array` to a visitor. `depth` is the depth of the items, and `decimals` is for their numbers.
+pub(super) fn show_items<'de, V: Visitor<'de>>(array: ArrayRef<'de>, depth: Depth, decimals: Decimals, visitor: V) -> Result<V::Value, Error> {
+    let mut items = Items {
+        rest: array.iter(),
+        depth,
+        decimals,
+    };
     let read = visitor.visit_seq(&mut items)?;
     let left = items.rest.len();
     match items.rest.next() {
@@ -22,12 +27,14 @@ pub(super) fn show_items<'de, V: Visitor<'de>>(array: ArrayRef<'de>, depth: Dept
     }
 }
 
-/// Shows the members of `object` to a visitor. `depth` is the depth of their values.
-pub(super) fn show_members<'de, V: Visitor<'de>>(object: ObjectRef<'de>, depth: Depth, visitor: V) -> Result<V::Value, Error> {
+/// Shows the members of `object` to a visitor. `depth` is the depth of their values, and `decimals` is for the numbers
+/// among them.
+pub(super) fn show_members<'de, V: Visitor<'de>>(object: ObjectRef<'de>, depth: Depth, decimals: Decimals, visitor: V) -> Result<V::Value, Error> {
     let mut members = Members {
         rest: object.members(),
         open: None,
         depth,
+        decimals,
     };
     let read = visitor.visit_map(&mut members).map_err(|error| match members.open {
         // The type has seen the key and failed before it read the value, as it does for a field that it already has.
@@ -53,13 +60,18 @@ struct Items<'a> {
     rest: ArrayRefIter<'a>,
     /// The depth of the items.
     depth: Depth,
+    /// What becomes of a number that no Rust number stands for.
+    decimals: Decimals,
 }
 
 impl<'de> SeqAccess<'de> for Items<'de> {
     type Error = Error;
 
     fn next_element_seed<T: DeserializeSeed<'de>>(&mut self, seed: T) -> Result<Option<T::Value>, Error> {
-        self.rest.next().map(|item| Deserializer::at(item, self.depth).feed(seed)).transpose()
+        self.rest
+            .next()
+            .map(|item| Deserializer::at(item, self.depth, self.decimals).feed(seed))
+            .transpose()
     }
 
     fn size_hint(&self) -> Option<usize> {
@@ -75,6 +87,8 @@ struct Members<'a> {
     open: Option<Member<'a>>,
     /// The depth of the values.
     depth: Depth,
+    /// What becomes of a number that no Rust number stands for.
+    decimals: Decimals,
 }
 
 impl<'de> MapAccess<'de> for Members<'de> {
@@ -89,7 +103,7 @@ impl<'de> MapAccess<'de> for Members<'de> {
 
     fn next_value_seed<V: DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value, Error> {
         let member = self.open.take().ok_or_else(|| Error::custom("a value of an object is read before its key"))?;
-        Deserializer::at(member.value(), self.depth).feed(seed)
+        Deserializer::at(member.value(), self.depth, self.decimals).feed(seed)
     }
 
     fn size_hint(&self) -> Option<usize> {

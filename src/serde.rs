@@ -139,7 +139,8 @@ pub fn from_slice<T: DeserializeOwned>(text: &[u8]) -> Result<T, Error> {
 /// nearest one. A number past the range is an error.
 ///
 /// Nothing else is rounded. A type that accepts anything, such as `serde_json::Value`, gets an integer or an `f64` that
-/// represents the same number. If there isn't one, the call fails.
+/// represents the same number. If there isn't one, the call fails. [`Deserializer::rounded`] gives such a type the
+/// nearest `f64` instead.
 ///
 /// # Fields that serde buffers
 ///
@@ -149,7 +150,8 @@ pub fn from_slice<T: DeserializeOwned>(text: &[u8]) -> Result<T, Error> {
 ///
 /// - A [`NumberBuf`](crate::NumberBuf) and a [`Value`] get the value of a number and not its text, so `1.50` arrives as
 ///   `1.5`.
-/// - An `f64` refuses a number that it can't hold exactly, such as `0.10000000000000001`.
+/// - An `f64` refuses a number that it can't hold exactly, such as `0.10000000000000001`, unless you ask for the nearest
+///   one with [`Deserializer::rounded`].
 /// - An `f32` is rounded from the `f64`, and **a number past its range becomes infinity**.
 /// - An integer type refuses `1.0` and `1e3`.
 /// - A [`Value`] can have at most 128 levels. Everywhere else, there's no limit.

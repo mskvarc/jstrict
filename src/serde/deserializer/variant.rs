@@ -6,7 +6,7 @@
 use crate::{
     error::Error,
     location::Location,
-    serde::{depth::Depth, deserializer::Deserializer},
+    serde::{depth::Depth, deserializer::Deserializer, plain_number::Decimals},
     value_ref::{Member, ValueRef, View},
 };
 use core::marker::PhantomData;
@@ -19,20 +19,23 @@ use serde_core::{
 pub(super) enum Variant<'a> {
     /// The string with its name, and the value that this string is.
     Name(&'a str, ValueRef<'a>),
-    /// The member with its name and content, and the depth of the content.
-    Member(Member<'a>, Depth),
+    /// The member with its name, and its content.
+    Member(Member<'a>, Deserializer<'a>),
 }
 
 impl<'a> Variant<'a> {
     /// Returns the variant that `value` at `depth` represents, or `None` if a value of that kind never represents one.
-    /// An object fails if it doesn't have exactly one member.
-    pub(super) fn of(value: ValueRef<'a>, depth: Depth) -> Result<Option<Variant<'a>>, Error> {
+    /// An object fails if it doesn't have exactly one member. `decimals` is for the numbers in the content.
+    pub(super) fn of(value: ValueRef<'a>, depth: Depth, decimals: Decimals) -> Result<Option<Variant<'a>>, Error> {
         match value.view() {
             View::String(name) => Ok(Some(Variant::Name(name, value))),
             View::Object(object) => {
                 let mut members = object.members();
                 match (members.next(), members.next()) {
-                    (Some(member), None) => Ok(Some(Variant::Member(member, depth.deeper().map_err(Error::custom)?))),
+                    (Some(member), None) => {
+                        let depth = depth.deeper().map_err(Error::custom)?;
+                        Ok(Some(Variant::Member(member, Deserializer::at(member.value(), depth, decimals))))
+                    }
                     _ => Err(Error::invalid_value(
                         Unexpected::Map,
                         &"an object with one member, which is the variant of an enum",
@@ -63,7 +66,7 @@ impl<'a> Variant<'a> {
     fn content(self, expected: &'static str) -> Result<Deserializer<'a>, Error> {
         match self {
             Variant::Name(_, _) => Err(Error::invalid_type(Unexpected::UnitVariant, &expected)),
-            Variant::Member(member, depth) => Ok(Deserializer::at(member.value(), depth)),
+            Variant::Member(_, content) => Ok(content),
         }
     }
 }
@@ -85,7 +88,7 @@ impl<'de> VariantAccess<'de> for Variant<'de> {
         match self {
             Variant::Name(_, _) => Ok(()),
             // The type expects no content, so the only value that can be here is null.
-            Variant::Member(member, depth) => Deserializer::at(member.value(), depth).feed(PhantomData),
+            Variant::Member(_, content) => content.feed(PhantomData),
         }
     }
 

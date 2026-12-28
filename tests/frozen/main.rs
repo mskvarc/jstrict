@@ -27,5 +27,7 @@ mod redacted_errors;
 #[cfg(feature = "serde")]
 mod rounded_numbers;
 #[cfg(feature = "serde")]
+mod rounding_on_request;
+#[cfg(feature = "serde")]
 mod through_serde;
 mod writing;
