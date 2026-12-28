@@ -58,6 +58,7 @@ impl<'a> ArrayRef<'a> {
     /// assert_eq!(doc.root().as_array().map(|items| items.len()), Some(2));
     /// # Ok::<(), jstrict::ParseError>(())
     /// ```
+    #[inline]
     #[must_use]
     pub fn len(self) -> usize {
         match self.target {
@@ -78,6 +79,7 @@ impl<'a> ArrayRef<'a> {
     /// );
     /// # Ok::<(), jstrict::ParseError>(())
     /// ```
+    #[inline]
     #[must_use]
     pub fn is_empty(self) -> bool {
         match self.target {
@@ -187,6 +189,7 @@ impl<'a> IntoIterator for ArrayRef<'a> {
     type Item = ValueRef<'a>;
     type IntoIter = ArrayRefIter<'a>;
 
+    #[inline]
     fn into_iter(self) -> ArrayRefIter<'a> {
         self.iter()
     }
@@ -197,6 +200,7 @@ impl<'a> IntoIterator for &ArrayRef<'a> {
     type Item = ValueRef<'a>;
     type IntoIter = ArrayRefIter<'a>;
 
+    #[inline]
     fn into_iter(self) -> ArrayRefIter<'a> {
         self.iter()
     }

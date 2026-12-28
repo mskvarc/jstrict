@@ -57,7 +57,11 @@ impl<'a> ValueRef<'a> {
     /// }
     /// # Ok::<(), jstrict::ParseError>(())
     /// ```
-    #[inline]
+    #[expect(
+        clippy::inline_always,
+        reason = "the caller matches on the answer, which is one jump with the match in here and a trip through memory without"
+    )]
+    #[inline(always)]
     #[must_use]
     pub fn view(self) -> View<'a> {
         match self.target {

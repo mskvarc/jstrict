@@ -68,11 +68,10 @@ impl<'a> NodeRef<'a> {
         node.unwrap_or(Node::NULL)
     }
 
-    /// Returns the text of a number, a string or a key. A string or a key comes without its quotation marks and with
-    /// its escapes decoded.
+    /// Returns the text of a key, without its quotation marks and with its escapes decoded. `self` has to be a key.
     #[inline]
-    pub(crate) fn text(self) -> &'a str {
-        self.document.text(self.node())
+    pub(crate) fn key_text(self) -> &'a str {
+        self.document.table.key(&self.document.source, self.node())
     }
 
     /// Returns the bytes that it takes up in the source.
@@ -93,15 +92,18 @@ impl<'a> NodeRef<'a> {
         children.unwrap_or_default()
     }
 
+    /// Returns both the direct children of an array or an object and what [`len`](NodeRef::len) returns, after a single
+    /// look at the node.
+    #[inline]
+    pub(crate) fn children_and_len(self) -> (Children, usize) {
+        let node = self.node();
+        let length = self.document.table.children_of(node, self.number);
+        (Children::of(node, self.number), length)
+    }
+
     /// Whether an array or an object is empty.
     #[inline]
     pub(crate) fn is_empty(self) -> bool {
         self.node().is_empty(self.number)
-    }
-
-    /// Returns the direct children of an array or an object.
-    #[inline]
-    pub(crate) fn children(self) -> Children {
-        Children::of(self.node(), self.number)
     }
 }

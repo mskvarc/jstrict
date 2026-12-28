@@ -1,7 +1,7 @@
 //! A parsed text with the location of every value.
 //!
 //! `table` holds the nodes of the text, and `decoded` the strings that had an escape. `builder` writes both, in the
-//! order of the text. `node_ref` is a value or a key of a document, and `children` walks through a container. `lookup`
+//! order of the text. `node_ref` is a value or a key of a document, and `children` goes through a container and `walk` through everything in it. `lookup`
 //! finds the members of an object by key, and `checkpoints` works out lines and columns. `path` finds the path to where
 //! a text breaks off.
 
@@ -12,8 +12,10 @@ mod decoded;
 mod lookup;
 mod node_list;
 mod node_ref;
+mod part;
 mod path;
 mod table;
+mod walk;
 
 pub(crate) use crate::document::{
     builder::TableBuilder,
@@ -22,6 +24,7 @@ pub(crate) use crate::document::{
     lookup::{Found, LargeObject},
     node_ref::NodeRef,
     table::{NONE, Node, NodeKind, ROOT, Table, unquoted},
+    walk::NodeWalk,
 };
 
 use crate::{document::checkpoints::Checkpoints, location::Location, span::Span};

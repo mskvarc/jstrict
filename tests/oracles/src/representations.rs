@@ -56,6 +56,7 @@ pub fn assert_alike(text: &[u8]) {
                 assert_eq!(Content::of(node), Content::of(value));
                 assert_eq!(nodes_in_order.next().map(ValueRef::span), Some(node.span()));
                 assert_eq!(values_in_order.next().map(Content::of), Some(Content::of(value)));
+                assert_eq!((nodes_in_order.key(), nodes_in_order.depth()), (values_in_order.key(), values_in_order.depth()));
                 assert_eq!((value.span(), value.location(), value.source()), (None, None, None));
                 cursor.assert_value(node);
                 cursor.assert_path(document.root(), node, || nodes_in_order.path());

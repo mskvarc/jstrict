@@ -181,15 +181,14 @@ impl<'a> ValueRef<'a> {
     #[doc(alias = "is_string")]
     #[doc(alias = "is_array")]
     #[doc(alias = "is_object")]
+    #[inline]
     #[must_use]
     pub fn kind(self) -> Kind {
-        match self.view() {
-            View::Null => Kind::Null,
-            View::Bool(_) => Kind::Bool,
-            View::Number(_) => Kind::Number,
-            View::String(_) => Kind::String,
-            View::Array(_) => Kind::Array,
-            View::Object(_) => Kind::Object,
+        match self.target {
+            Target::Value(value) => value.kind(),
+            Target::Array(_) => Kind::Array,
+            Target::Object(_) => Kind::Object,
+            Target::Node(node) => node.node().kind().into(),
         }
     }
 
@@ -201,6 +200,7 @@ impl<'a> ValueRef<'a> {
     /// assert!(Document::parse("null")?.root().is_null());
     /// # Ok::<(), jstrict::ParseError>(())
     /// ```
+    #[inline]
     #[must_use]
     pub fn is_null(self) -> bool {
         self.kind() == Kind::Null
@@ -214,6 +214,7 @@ impl<'a> ValueRef<'a> {
     /// assert_eq!(Document::parse("true")?.root().as_bool(), Some(true));
     /// # Ok::<(), jstrict::ParseError>(())
     /// ```
+    #[inline]
     #[must_use]
     pub fn as_bool(self) -> Option<bool> {
         match self.view() {
@@ -237,6 +238,7 @@ impl<'a> ValueRef<'a> {
     #[doc(alias = "as_i64")]
     #[doc(alias = "as_u64")]
     #[doc(alias = "as_f64")]
+    #[inline]
     #[must_use]
     pub fn as_number(self) -> Option<&'a Number> {
         match self.view() {
@@ -254,6 +256,7 @@ impl<'a> ValueRef<'a> {
     /// assert_eq!(doc.root().as_str(), Some("café"));
     /// # Ok::<(), jstrict::ParseError>(())
     /// ```
+    #[inline]
     #[must_use]
     pub fn as_str(self) -> Option<&'a str> {
         match self.view() {
@@ -271,6 +274,7 @@ impl<'a> ValueRef<'a> {
     /// assert_eq!(doc.root().as_array().map(|items| items.len()), Some(2));
     /// # Ok::<(), jstrict::ParseError>(())
     /// ```
+    #[inline]
     #[must_use]
     pub fn as_array(self) -> Option<ArrayRef<'a>> {
         match self.view() {
@@ -288,6 +292,7 @@ impl<'a> ValueRef<'a> {
     /// assert_eq!(doc.root().as_object().map(|object| object.len()), Some(1));
     /// # Ok::<(), jstrict::ParseError>(())
     /// ```
+    #[inline]
     #[must_use]
     pub fn as_object(self) -> Option<ObjectRef<'a>> {
         match self.view() {
@@ -316,30 +321,35 @@ impl<'a> ValueRef<'a> {
 /// # Ok::<(), jstrict::Error>(())
 /// ```
 impl<'a> From<&'a ValueRef<'_>> for ValueRef<'a> {
+    #[inline]
     fn from(value: &'a ValueRef<'_>) -> ValueRef<'a> {
         *value
     }
 }
 
 impl<'a> From<&'a Document> for ValueRef<'a> {
+    #[inline]
     fn from(document: &'a Document) -> ValueRef<'a> {
         document.root()
     }
 }
 
 impl<'a> From<&'a Value> for ValueRef<'a> {
+    #[inline]
     fn from(value: &'a Value) -> ValueRef<'a> {
         ValueRef::new(Target::Value(value))
     }
 }
 
 impl<'a> From<&'a Array> for ValueRef<'a> {
+    #[inline]
     fn from(array: &'a Array) -> ValueRef<'a> {
         ValueRef::new(Target::Array(array))
     }
 }
 
 impl<'a> From<&'a Object> for ValueRef<'a> {
+    #[inline]
     fn from(object: &'a Object) -> ValueRef<'a> {
         ValueRef::new(Target::Object(object))
     }

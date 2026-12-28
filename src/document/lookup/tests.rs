@@ -35,7 +35,7 @@ fn check(document: &Document, keys: &[String]) {
         let mut next = found.map(|(first, _)| first);
         for &position in &positions {
             let member = next.unwrap();
-            assert_eq!((member.position, NodeRef::new(document, member.key).text()), (position, key));
+            assert_eq!((member.position, NodeRef::new(document, member.key).key_text()), (position, key));
             next = object.following(member);
         }
         assert_eq!(next, None, "{key}");

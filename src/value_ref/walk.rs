@@ -1,84 +1,17 @@
 //! Walks through a value and everything in it.
+//!
+//! The nodes of a document lie in the order of a walk already, so `document` has a walk of its own for them. `parts` is
+//! the one for a [`Value`], which goes from container to container.
+
+mod parts;
 
 use crate::{
-    document::Document,
-    pointer,
+    document::{Document, NodeWalk},
     value::Value,
-    value_ref::{ArrayRefIter, ObjectRefIter, ValueRef, View},
+    value_ref::{Target, ValueRef, walk::parts::PartWalk},
 };
-use alloc::{string::String, vec::Vec};
-use core::{
-    fmt,
-    iter::{Enumerate, FusedIterator},
-};
-
-/// A container that the walk is inside of, with its remaining parts and the step to the one it returned last.
-#[derive(Clone)]
-enum Open<'a> {
-    /// An array.
-    Array {
-        /// The remaining items.
-        items: Enumerate<ArrayRefIter<'a>>,
-        /// The index of the last one, counted from 0.
-        last: usize,
-    },
-    /// An object.
-    Object {
-        /// The remaining members.
-        members: ObjectRefIter<'a>,
-        /// The key of the last one.
-        last: &'a str,
-    },
-}
-
-impl<'a> Open<'a> {
-    /// The container `value` before its first part, or `None` if it isn't a container.
-    fn of(value: ValueRef<'a>) -> Option<Open<'a>> {
-        match value.view() {
-            View::Array(items) => Some(Open::Array {
-                items: items.iter().enumerate(),
-                last: 0,
-            }),
-            View::Object(members) => Some(Open::Object {
-                members: members.iter(),
-                last: "",
-            }),
-            View::Null | View::Bool(_) | View::Number(_) | View::String(_) => None,
-        }
-    }
-
-    /// The next part.
-    fn advance(&mut self) -> Option<ValueRef<'a>> {
-        match self {
-            Open::Array { items, last } => {
-                let (index, item) = items.next()?;
-                *last = index;
-                Some(item)
-            }
-            Open::Object { members, last } => {
-                let (key, value) = members.next()?;
-                *last = key;
-                Some(value)
-            }
-        }
-    }
-
-    /// The key of the last part, or `None` if the container is an array.
-    fn key(&self) -> Option<&'a str> {
-        match self {
-            Open::Array { .. } => None,
-            Open::Object { last, .. } => Some(last),
-        }
-    }
-
-    /// Appends the step to the last part to a JSON Pointer.
-    fn write_step(&self, path: &mut String) {
-        match self {
-            Open::Array { last, .. } => pointer::push_index(path, *last),
-            Open::Object { last, .. } => pointer::push_key(path, last),
-        }
-    }
-}
+use alloc::string::String;
+use core::{fmt, iter::FusedIterator};
 
 /// The iterator of [`ValueRef::walk`](crate::ValueRef::walk): a value and then everything in it, in the order of the
 /// text.
@@ -93,12 +26,17 @@ impl<'a> Open<'a> {
 /// ```
 #[derive(Clone)]
 pub struct ValueRefWalk<'a> {
-    /// The value to start with, until it's returned.
-    start: Option<ValueRef<'a>>,
-    /// The value returned last, whose parts come next.
-    last: Option<ValueRef<'a>>,
-    /// The containers around it, outermost first.
-    open: Vec<Open<'a>>,
+    /// The walk through what the value is a part of.
+    walk: Walk<'a>,
+}
+
+/// A walk, by what holds the value.
+#[derive(Clone)]
+enum Walk<'a> {
+    /// A document.
+    Nodes(NodeWalk<'a>),
+    /// A [`Value`], or an array or an object outside of one.
+    Parts(PartWalk<'a>),
 }
 
 impl<'a> ValueRef<'a> {
@@ -148,9 +86,10 @@ impl<'a> ValueRef<'a> {
     #[must_use]
     pub fn walk(self) -> ValueRefWalk<'a> {
         ValueRefWalk {
-            start: Some(self),
-            last: None,
-            open: Vec::new(),
+            walk: match self.target {
+                Target::Node(node) => Walk::Nodes(NodeWalk::new(node)),
+                Target::Value(_) | Target::Array(_) | Target::Object(_) => Walk::Parts(PartWalk::new(self)),
+            },
         }
     }
 }
@@ -211,11 +150,10 @@ impl<'a> ValueRefWalk<'a> {
     /// ```
     #[must_use]
     pub fn path(&self) -> String {
-        let mut path = String::new();
-        for open in &self.open {
-            open.write_step(&mut path);
+        match &self.walk {
+            Walk::Nodes(walk) => walk.path(),
+            Walk::Parts(walk) => walk.path(),
         }
-        path
     }
 
     /// Returns the key of the value that the walk returned last, or `None` if it's an item of an array.
@@ -239,7 +177,10 @@ impl<'a> ValueRefWalk<'a> {
     /// ```
     #[must_use]
     pub fn key(&self) -> Option<&'a str> {
-        self.open.last().and_then(Open::key)
+        match &self.walk {
+            Walk::Nodes(walk) => walk.key(),
+            Walk::Parts(walk) => walk.key(),
+        }
     }
 
     /// Returns how many arrays and objects there are around the value that the walk returned last, up to and including
@@ -260,27 +201,22 @@ impl<'a> ValueRefWalk<'a> {
     /// ```
     #[must_use]
     pub fn depth(&self) -> usize {
-        self.open.len()
+        match &self.walk {
+            Walk::Nodes(walk) => walk.depth(),
+            Walk::Parts(walk) => walk.depth(),
+        }
     }
 }
 
 impl<'a> Iterator for ValueRefWalk<'a> {
     type Item = ValueRef<'a>;
 
+    #[inline]
     fn next(&mut self) -> Option<ValueRef<'a>> {
-        if let Some(start) = self.start.take() {
-            self.last = Some(start);
-            return self.last;
+        match &mut self.walk {
+            Walk::Nodes(walk) => walk.step().map(|node| ValueRef::new(Target::Node(node))),
+            Walk::Parts(walk) => walk.step(),
         }
-        self.open.extend(self.last.take().and_then(Open::of));
-        while let Some(innermost) = self.open.last_mut() {
-            self.last = innermost.advance();
-            if self.last.is_some() {
-                return self.last;
-            }
-            self.open.pop();
-        }
-        None
     }
 }
 
@@ -352,6 +288,24 @@ mod tests {
     }
 
     /// The keys and pointers are the ones in RFC 6901 section 5.
+    /// The parts of a value inside of a document are next to other ones, which don't belong to it.
+    #[test]
+    fn a_walk_from_inside_stays_inside() {
+        let text = r#"{"x":0,"a":{"b":[1,{}],"\u0062":{"c":[]}},"y":[[],2]}"#;
+        let (document, value) = (Document::parse(text).unwrap(), Value::parse(text).unwrap());
+        let (mut walk, mut other) = (document.walk(), value.walk());
+        while let (Some(part), Some(same)) = (walk.next(), other.next()) {
+            let steps = steps(part);
+            assert_eq!(steps, self::steps(same));
+            assert_eq!(steps[0], (String::new(), part.to_string()));
+            let mut inner = part.walk();
+            inner.next();
+            assert_eq!((inner.key(), inner.depth()), (None, 0));
+        }
+        assert!(walk.next().is_none() && other.next().is_none());
+        assert!(walk.next().is_none() && walk.key().is_none() && walk.depth() == 0);
+    }
+
     #[test]
     fn a_path_has_the_escapes_of_a_json_pointer() {
         let text = r#"{"foo":["bar","baz"],"":0,"a/b":1,"c%d":2,"e^f":3,"g|h":4,"i\\j":5,"k\"l":6," ":7,"m~n":8}"#;

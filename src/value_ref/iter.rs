@@ -31,10 +31,11 @@ impl<'a> Nodes<'a> {
     /// All of `container`.
     #[inline]
     fn of(container: NodeRef<'a>) -> Nodes<'a> {
+        let (children, left) = container.children_and_len();
         Nodes {
             document: container.document(),
-            children: container.children(),
-            left: container.len(),
+            children,
+            left,
         }
     }
 
@@ -66,6 +67,7 @@ enum Parts<'a, I> {
 
 impl<I: ExactSizeIterator> Parts<'_, I> {
     /// How many remain.
+    #[inline]
     fn left(&self) -> usize {
         match self {
             Parts::Value(parts) => parts.len(),
@@ -120,6 +122,7 @@ impl<'a> Iterator for ArrayRefIter<'a> {
         }
     }
 
+    #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
         (self.parts.left(), Some(self.parts.left()))
     }
@@ -173,6 +176,7 @@ impl<'a> Iterator for ObjectRefIter<'a> {
         self.members.next().map(|member| (member.key(), member.value()))
     }
 
+    #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
         self.members.size_hint()
     }
@@ -227,6 +231,7 @@ impl<'a> Iterator for ObjectRefMembers<'a> {
         }
     }
 
+    #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
         (self.parts.left(), Some(self.parts.left()))
     }
@@ -293,6 +298,7 @@ impl<'a> Iterator for ObjectRefGetAll<'a> {
         }
     }
 
+    #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
         match &self.rest {
             Rest::Value(values) => values.size_hint(),
@@ -342,6 +348,7 @@ impl<'a> Iterator for ObjectRefDuplicates<'a> {
         self.members.find(|(position, member)| !is_first(*position, member)).map(|(_, member)| member)
     }
 
+    #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
         (0, self.members.size_hint().1)
     }

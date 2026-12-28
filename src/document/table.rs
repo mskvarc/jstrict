@@ -9,8 +9,8 @@
 //! strings it is.
 
 use crate::{
-    document::{children::Children, decoded::Decoded},
-    kind::Container,
+    document::{children::Children, decoded::Decoded, part::part},
+    kind::{Container, Kind},
     span::Span,
 };
 use alloc::vec::Vec;
@@ -64,6 +64,20 @@ impl From<Container> for NodeKind {
         match container {
             Container::Array => NodeKind::Array,
             Container::Object => NodeKind::Object,
+        }
+    }
+}
+
+impl From<NodeKind> for Kind {
+    #[inline]
+    fn from(kind: NodeKind) -> Kind {
+        match kind {
+            NodeKind::Null => Kind::Null,
+            NodeKind::False | NodeKind::True => Kind::Bool,
+            NodeKind::Number => Kind::Number,
+            NodeKind::String | NodeKind::EscapedString | NodeKind::Key | NodeKind::EscapedKey => Kind::String,
+            NodeKind::Array => Kind::Array,
+            NodeKind::Object => Kind::Object,
         }
     }
 }
@@ -140,6 +154,13 @@ impl Node {
         }
     }
 
+    /// Whether it's a key.
+    #[inline]
+    pub(crate) fn is_key(self) -> bool {
+        let kind = self.head & KIND_MASK;
+        kind == NodeKind::Key as u32 || kind == NodeKind::EscapedKey as u32
+    }
+
     /// Whether it is an array or an object.
     #[inline]
     pub(crate) fn is_container(self) -> bool {
@@ -171,18 +192,6 @@ impl Node {
     /// Returns the bytes that it takes up in the source.
     pub(crate) fn span(self) -> Span {
         Span::new(self.start as usize, self.end as usize)
-    }
-
-    /// Returns where its text is in the source, without quotation marks, or `None` if it has no text or the text has an
-    /// escape.
-    #[inline]
-    fn text_range(self) -> Option<Range<usize>> {
-        let (start, end) = (self.start as usize, self.end as usize);
-        match self.kind() {
-            NodeKind::Number => Some(start..end),
-            NodeKind::String | NodeKind::Key => Some(unquoted(start, end)),
-            NodeKind::Null | NodeKind::False | NodeKind::True | NodeKind::EscapedString | NodeKind::EscapedKey | NodeKind::Array | NodeKind::Object => None,
-        }
     }
 
     /// Returns the number of the node that comes after this one and everything in it. `node` is the number of this one.
@@ -221,7 +230,8 @@ impl Node {
     }
 
     /// Returns the number of children, or `None` if there are too many for the node to say.
-    fn children(self) -> Option<u32> {
+    #[inline]
+    pub(super) fn children(self) -> Option<u32> {
         Some(self.head >> KIND_BITS).filter(|&children| children < MANY)
     }
 }
@@ -280,12 +290,27 @@ impl Table {
         })
     }
 
-    /// Returns the text of a key. `source` is the text that was parsed.
+    /// Returns the text of a key, or an empty text for any other node. `source` is the text that was parsed.
+    #[expect(unsafe_code, reason = "the range of a key is a part of the source")]
     #[inline]
     pub(crate) fn key<'a>(&'a self, source: &'a str, key: Node) -> &'a str {
-        let text = self.text(source, key);
-        debug_assert!(text.is_some(), "{key:?} has no text");
-        text.unwrap_or_default()
+        match key.kind() {
+            // SAFETY: whoever has a table has it together with the text that it was built from, and the parser writes the node
+            // of a key when it has read the whole key.
+            NodeKind::Key => unsafe { part(source, unquoted(key.start as usize, key.end as usize)) },
+            NodeKind::EscapedKey => self.decoded(key.link),
+            NodeKind::Null
+            | NodeKind::False
+            | NodeKind::True
+            | NodeKind::Number
+            | NodeKind::String
+            | NodeKind::EscapedString
+            | NodeKind::Array
+            | NodeKind::Object => {
+                debug_assert!(false, "{key:?} is no key");
+                ""
+            }
+        }
     }
 
     /// Returns the number of items of an array, or of members of an object. This takes one step, or one for each child
@@ -293,12 +318,23 @@ impl Table {
     #[inline]
     pub(crate) fn children(&self, node: u32) -> Option<usize> {
         let found = self.node(node)?;
-        if let Some(children) = found.children() {
-            return Some(children as usize);
-        }
+        Some(self.children_of(found, node))
+    }
+
+    /// Like [`children`](Table::children), for a node that's known.
+    #[inline]
+    pub(crate) fn children_of(&self, found: Node, node: u32) -> usize {
+        found.children().map_or_else(|| self.count_children(node), |children| children as usize)
+    }
+
+    /// Counts the children of a node that has more than it can say.
+    #[cold]
+    #[inline(never)]
+    fn count_children(&self, node: u32) -> usize {
+        let found = self.node(node).unwrap_or(Node::NULL);
         let mut children = Children::of(found, node);
         let nodes = iter::from_fn(|| children.next_child(self)).count();
-        Some(if found.kind() == NodeKind::Object { nodes / 2 } else { nodes })
+        if found.kind() == NodeKind::Object { nodes / 2 } else { nodes }
     }
 
     /// Returns the node `root` and everything in it.
@@ -310,13 +346,27 @@ impl Table {
 
     /// Returns the text of a string, a key or a number, or `None` for any other node. `source` is the text that was
     /// parsed.
+    #[expect(unsafe_code, reason = "the ranges of these nodes are parts of the source")]
     #[inline]
     pub(crate) fn text<'a>(&'a self, source: &'a str, node: Node) -> Option<&'a str> {
-        if node.has_escape() {
-            self.decoded.get(node.link)
-        } else {
-            source.get(node.text_range()?)
+        let (start, end) = (node.start as usize, node.end as usize);
+        match node.kind() {
+            // SAFETY: whoever has a table has it together with the text that it was built from, and the parser writes the node
+            // of a number when it has read the whole number.
+            NodeKind::Number => Some(unsafe { part(source, start..end) }),
+            // SAFETY: the same holds for a string and a key.
+            NodeKind::String | NodeKind::Key => Some(unsafe { part(source, unquoted(start, end)) }),
+            NodeKind::EscapedString | NodeKind::EscapedKey => Some(self.decoded(node.link)),
+            NodeKind::Null | NodeKind::False | NodeKind::True | NodeKind::Array | NodeKind::Object => None,
         }
+    }
+
+    /// Returns one of the decoded strings, by its number.
+    #[inline(never)]
+    fn decoded(&self, string: u32) -> &str {
+        let text = self.decoded.get(string);
+        debug_assert!(text.is_some(), "there is no decoded string {string}");
+        text.unwrap_or_default()
     }
 }
 

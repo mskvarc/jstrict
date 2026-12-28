@@ -71,7 +71,7 @@ impl<'a> Member<'a> {
     pub fn key(self) -> &'a str {
         match self.target {
             MemberTarget::Pair(key, _) => key,
-            MemberTarget::Node(key) => key.text(),
+            MemberTarget::Node(key) => key.key_text(),
         }
     }
 
