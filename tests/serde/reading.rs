@@ -18,6 +18,19 @@ use serde::{
 
 use crate::{parse, read, refused};
 
+/// A short number behind enough other text is converted in one step, and that step has to look at the range too.
+#[test]
+fn a_float_type_has_no_number_past_its_range_wherever_the_number_stands() {
+    assert_eq!(read::<Vec<f32>>("[0.25, 0.5, 0.75, 1e38, -1e38]"), [0.25, 0.5, 0.75, 1e38, -1e38]);
+    assert_eq!(read::<Vec<f64>>("[0.25, 0.5, 0.75, 1e39, -1e308]"), [0.25, 0.5, 0.75, 1e39, -1e308]);
+    for number in ["1e39", "-1e39", "3.5e38", "1e309"] {
+        refused::<Vec<f32>>(&format!("[0.25, 0.5, 0.75, {number}]"));
+    }
+    for number in ["1e309", "-1e309", "1.8e308"] {
+        refused::<Vec<f64>>(&format!("[0.25, 0.5, 0.75, {number}]"));
+    }
+}
+
 #[test]
 fn an_integer_type_reads_a_number_of_its_range_by_its_value() {
     assert_eq!(read::<(i8, i16, i32)>("[-128,-32768,-2147483648]"), (i8::MIN, i16::MIN, i32::MIN));

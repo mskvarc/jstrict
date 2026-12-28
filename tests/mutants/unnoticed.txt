@@ -33,8 +33,17 @@ src/index/rings.rs: replace > with < in Rings::close_gaps
 src/index/rings.rs: replace > with == in Rings::close_gaps
 src/index/rings.rs: replace > with == in join
 src/index/rings.rs: replace > with >= in Rings::close_gaps
+src/number/float.rs: replace <impl Nearest for f32>::is_finite -> bool with false
+src/number/float.rs: replace <impl Nearest for f64>::is_finite -> bool with false
+src/number/float.rs: replace <impl Nearest for f64>::nearest_to -> Option<f64> with None
+src/number/float.rs: replace Nearest::of_measured -> Option<Self> with None
 src/number/float.rs: replace has_at_most -> bool with false
+src/number/integer.rs: replace Number::to_short_integer -> Option<ShortInteger> with None
+src/number/measured.rs: replace Measured<'a>::decimal_at_once -> Option<Decimal> with None
+src/number/measured.rs: replace Measured<'a>::decimal_of_long -> Option<Decimal> with None
+src/number/nearest.rs: replace <impl Binary for f64>::quotient -> Option<f64> with None
 src/number/normal/digits.rs: replace == with != in <impl Hash for Digits<'_>>::hash
+src/parse/cursor/number.rs: replace measured -> Option<Measured<'a>> with None
 src/parse/duplicates.rs: replace < with <= in first_by
 src/parse/duplicates.rs: replace < with <= in first_by
 src/parse/duplicates.rs: replace < with <= in in_object
@@ -46,6 +55,7 @@ src/parse/read.rs: replace match guard fault.is_end() with true in read_value
 src/parse/reader/names.rs: replace mark -> u64 with 1
 src/parse/reader/pass.rs: replace <impl Task for Pass<'_>>::at -> Option<Passed> with None
 src/parse/reader/state.rs: replace State<'a>::pass -> bool with false
+src/serde/plain_number.rs: replace PlainInteger::of_short -> Option<PlainInteger> with None
 src/serde/text/room.rs: replace < with <= in Room<'o>::hand_over_if_full
 src/serde/text/room/strings.rs: replace + with * in Room<'_>::key
 src/serde/text/room/strings.rs: replace + with * in Room<'_>::string_of_any_length
@@ -129,11 +139,16 @@ src/serde/serializer.rs: replace <impl SerdeSerializer for Serializer>::serializ
 # - `marks_from_the_first`: no byte up to the first mark has both marks, and those above it have no meaning.
 # - `KeySerializer`: a number also knows the crate by its errors, and a key that is an array or an object is an error at
 #   any depth.
+# - `Reading::text` and `Variant::unit_variant`: a wrong text is an error, and content that nobody has read makes the reader of
+#   types give up. In both cases the type is read from the document, which finds the same.
 src/parse/build/value.rs: replace count -> u32 with 1
 src/parse/error/detail.rs: replace match guard expected == Expected::StringCharacter with false in Note::of
 src/parse/fault.rs: replace Fault::is_end -> bool with true
 src/scan/word.rs: replace | with ^ in marks_from_the_first
-src/serde/deserializer/key.rs: delete match arm json_text::NAME in <impl Deserializer<'de> for Key<'de>>::deserialize_newtype_struct
+src/serde/deserializer/key.rs: delete match arm json_text::NAME in <impl Deserializer<'de> for Key<'de, '_>>::deserialize_newtype_struct
+src/serde/from_text.rs: replace Reading<'a>::text -> Result<&'a str, Error> with Ok("")
+src/serde/from_text.rs: replace Reading<'a>::text -> Result<&'a str, Error> with Ok("xyzzy")
+src/serde/from_text/variant.rs: replace <impl VariantAccess<'de> for Variant<'_, 'de>>::unit_variant -> Result<(), Error> with Ok(())
 src/serde/text/key.rs: replace <impl SerdeSerializer for KeySerializer<'_, '_>>::is_human_readable -> bool with true
 src/serde/text/key.rs: replace KeySerializer<'r, 'o>::builder -> Serializer with Default::default()
 src/value/builder.rs: replace - with + in ValueBuilder::innermost
