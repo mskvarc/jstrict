@@ -64,7 +64,7 @@ impl<'a> ValueRef<'a> {
     #[inline(always)]
     #[must_use]
     pub fn view(self) -> View<'a> {
-        match self.target {
+        match self.target() {
             Target::Value(value) => match value {
                 Value::Null => View::Null,
                 Value::Bool(bool) => View::Bool(*bool),

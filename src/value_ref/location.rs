@@ -29,7 +29,7 @@ impl<'a> ValueRef<'a> {
     /// ```
     #[must_use]
     pub fn source(self) -> Option<&'a str> {
-        match self.target {
+        match self.target() {
             Target::Value(_) | Target::Array(_) | Target::Object(_) => None,
             Target::Node(node) => node.document().source().get(node.span().range()),
         }
@@ -68,7 +68,7 @@ impl<'a> ValueRef<'a> {
     /// ```
     #[must_use]
     pub fn span(self) -> Option<Span> {
-        match self.target {
+        match self.target() {
             Target::Value(_) | Target::Array(_) | Target::Object(_) => None,
             Target::Node(node) => Some(node.span()),
         }
@@ -94,7 +94,7 @@ impl<'a> ValueRef<'a> {
     /// ```
     #[must_use]
     pub fn location(self) -> Option<Location> {
-        match self.target {
+        match self.target() {
             Target::Value(_) | Target::Array(_) | Target::Object(_) => None,
             Target::Node(node) => Some(node.location()),
         }

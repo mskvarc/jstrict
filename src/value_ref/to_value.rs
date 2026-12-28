@@ -33,7 +33,7 @@ impl ValueRef<'_> {
     /// Panics if the memory for a copy from a [`Document`] can't be allocated.
     #[must_use]
     pub fn to_value(self) -> Value {
-        match self.target {
+        match self.target() {
             Target::Value(value) => value.clone(),
             Target::Array(array) => Value::Array(array.clone()),
             Target::Object(object) => Value::Object(object.clone()),

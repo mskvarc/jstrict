@@ -14,6 +14,7 @@ mod lookup;
 mod member;
 mod object;
 mod one_or_many;
+mod packed;
 mod pointer;
 mod read;
 mod to_value;
@@ -36,6 +37,7 @@ use crate::{
     kind::Kind,
     number::Number,
     value::{Array, Object, Value},
+    value_ref::packed::Packed,
 };
 
 /// A reference to a JSON value, either in a [`Document`] or in a [`Value`].
@@ -115,7 +117,7 @@ use crate::{
 #[derive(Clone, Copy)]
 pub struct ValueRef<'a> {
     /// What it refers to.
-    target: Target<'a>,
+    packed: Packed<'a>,
 }
 
 /// What a [`ValueRef`] refers to.
@@ -159,13 +161,15 @@ impl Document {
 
 impl<'a> ValueRef<'a> {
     /// A reference to `target`.
-    pub(crate) const fn new(target: Target<'a>) -> ValueRef<'a> {
-        ValueRef { target }
+    #[inline]
+    pub(crate) fn new(target: Target<'a>) -> ValueRef<'a> {
+        ValueRef { packed: Packed::new(target) }
     }
 
     /// What it refers to.
+    #[inline]
     pub(crate) fn target(self) -> Target<'a> {
-        self.target
+        self.packed.target()
     }
 
     /// Returns the kind of the value.
@@ -184,7 +188,7 @@ impl<'a> ValueRef<'a> {
     #[inline]
     #[must_use]
     pub fn kind(self) -> Kind {
-        match self.target {
+        match self.target() {
             Target::Value(value) => value.kind(),
             Target::Array(_) => Kind::Array,
             Target::Object(_) => Kind::Object,

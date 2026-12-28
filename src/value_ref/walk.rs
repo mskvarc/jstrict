@@ -86,7 +86,7 @@ impl<'a> ValueRef<'a> {
     #[must_use]
     pub fn walk(self) -> ValueRefWalk<'a> {
         ValueRefWalk {
-            walk: match self.target {
+            walk: match self.target() {
                 Target::Node(node) => Walk::Nodes(NodeWalk::new(node)),
                 Target::Value(_) | Target::Array(_) | Target::Object(_) => Walk::Parts(PartWalk::new(self)),
             },
