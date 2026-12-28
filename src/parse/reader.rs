@@ -24,7 +24,7 @@ use crate::{
         ParseError,
         limits::Limits,
         reader::state::{State, Step, Strings},
-        source::{Reading, Source},
+        source::{Reading, Source, whitespace::Indentation},
         text_of_string,
         token::Tokens,
     },
@@ -123,6 +123,8 @@ pub struct Reader<'a> {
     text: ReaderText<'a>,
     /// Where it is.
     state: State<'a>,
+    /// What the lines of the text have looked like so far.
+    lines: Indentation,
 }
 
 impl<'a> Reader<'a> {
@@ -166,6 +168,7 @@ impl<'a> Reader<'a> {
         Reader {
             text,
             state: State::new(limits),
+            lines: Indentation::START,
         }
     }
 
@@ -324,8 +327,10 @@ impl<'a> Reader<'a> {
     /// Reads the next token.
     #[inline]
     fn advance(&mut self, strings: Strings) -> Step<'a> {
-        let reading = Reading::new(self.text.lend());
-        self.state.step(Tokens::new(Source::new(&reading), baseline()), &self.text, strings)
+        let reading = Reading::after(self.text.lend(), self.lines);
+        let step = self.state.step(Tokens::new(Source::new(&reading), baseline()), &self.text, strings);
+        self.lines = reading.lines();
+        step
     }
 
     /// Like [`Reader::advance`], for a token that nobody gets.

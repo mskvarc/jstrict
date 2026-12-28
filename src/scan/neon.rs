@@ -31,6 +31,7 @@ use core::arch::aarch64::{
     vmulq_u8,
     vmulq_u16,
     vmulq_u32,
+    vmvnq_u8,
     vorrq_u8,
     vpaddlq_u8,
     vpaddlq_u16,
@@ -297,4 +298,24 @@ fn load(block: &[u8; 16]) -> uint8x16_t {
 fn narrow(flags: uint8x16_t) -> u64 {
     let narrow = vshrn_n_u16::<4>(vreinterpretq_u16_u8(flags));
     vget_lane_u64::<0>(vreinterpret_u64_u8(narrow))
+}
+
+/// Returns how often the byte `fill` comes at the start of `block`.
+///
+/// The memory safety of the parser depends on this being right, because the parser steps over that many bytes without a
+/// check.
+#[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+#[expect(clippy::inline_always, reason = "a call from the loop of the parser would spill its registers")]
+#[inline(always)]
+pub(crate) fn repeated(block: &[u8; 16], fill: u8) -> usize {
+    // SAFETY: `scan` declares this module only for targets that have NEON.
+    let others = unsafe { others(block, fill) };
+    others.trailing_zeros() as usize / WIDTH
+}
+
+/// Marks each byte that isn't `fill`, as [`marks`] does it.
+#[inline]
+#[target_feature(enable = "neon")]
+fn others(block: &[u8; 16], fill: u8) -> u64 {
+    narrow(vmvnq_u8(vceqq_u8(load(block), vdupq_n_u8(fill))))
 }

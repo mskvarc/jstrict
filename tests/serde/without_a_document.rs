@@ -11,6 +11,7 @@ use std::{
 };
 
 use jstrict::{Document, Error, NumberBuf, RawValue, Value, from_slice, from_value};
+use jstrict_oracles::pairs::Random;
 use proptest::{
     prelude::{any, prop_assert_eq, proptest},
     sample::Index,
@@ -422,6 +423,99 @@ fn a_raw_value_keeps_its_text_without_the_whitespace_around_it() {
     );
     let text = " \t{ \"b\": 1 }\r\n ";
     assert_eq!(from_slice::<Box<RawValue>>(text.as_bytes()).unwrap().as_str(), "{ \"b\": 1 }");
+}
+
+/// How many texts the test of whitespace reads.
+const SPACED: u64 = if cfg!(debug_assertions) { 3_000 } else { 100_000 };
+
+/// How a text is indented. The reader guesses each line from the ones before, and every text has lines that don't fit.
+struct Layout {
+    /// What a line starts with for each level.
+    step: &'static str,
+    /// What is in front of it.
+    line_end: &'static str,
+    /// One in how many places has whitespace of another kind.
+    regular: usize,
+}
+
+impl Layout {
+    /// Chooses one.
+    fn any(random: &mut Random) -> Layout {
+        let mut choose = |choices: &[&'static str]| choices[random.below(choices.len())];
+        Layout {
+            step: choose(&["", " ", "  ", "   ", "    ", "        ", "\t", "\t\t", "\t "]),
+            line_end: choose(&["\n", "\n", "\n", "\r\n", " \n", "\n\n", ""]),
+            regular: [2, 5, 20, 1_000][random.below(4)],
+        }
+    }
+
+    /// Adds a line break and the indentation of `depth` levels to `text`, or other whitespace.
+    fn new_line(&self, text: &mut String, depth: usize, random: &mut Random) {
+        if random.below(self.regular) > 0 {
+            text.push_str(self.line_end);
+            text.push_str(&self.step.repeat(depth));
+            return;
+        }
+        for _ in 0..random.below(4) {
+            let part = ["\n", "\r\n", "\r", "\t", " ", "        ", "\n\n\n", "\n    ", self.step][random.below(9)];
+            text.push_str(&part.repeat(random.below(5)));
+        }
+    }
+}
+
+/// Adds a value to `text` whose parts are at `depth`. The deeper it's, the fewer containers it has.
+fn add_value(text: &mut String, depth: usize, layout: &Layout, random: &mut Random) {
+    let kind = if depth > 40 { 0 } else { random.below(4 + depth / 3) };
+    let (open, close, is_object) = match kind {
+        1 => ('[', ']', false),
+        2 => ('{', '}', true),
+        _ => {
+            let leaves = ["0", "7", "300", "-1.5e2", "true", "null", "\"\"", "\"a, ]\"", "\"b\\n\"", "12345678901"];
+            text.push_str(leaves[random.below(leaves.len())]);
+            return;
+        }
+    };
+    text.push(open);
+    let count = random.below(5);
+    for part in 0..count {
+        if part > 0 {
+            text.push(',');
+        }
+        layout.new_line(text, depth, random);
+        if is_object {
+            text.push_str(["\"a\"", "\"b\"", "\"One\"", "\"12\""][random.below(4)]);
+            text.push_str([":", ": ", " : ", ":\n"][random.below(4)]);
+        }
+        add_value(text, depth + 1, layout, random);
+        text.push_str(["", "", "", " "][random.below(4)]);
+    }
+    if count > 0 || random.below(3) == 0 {
+        layout.new_line(text, depth - 1, random);
+    }
+    text.push(close);
+}
+
+/// The lines of a text are where the ones before let expect them, or anywhere else, and a fault can be in between.
+#[test]
+fn whitespace_of_any_kind_is_passed_as_in_a_document() {
+    for seed in 0..SPACED {
+        let random = &mut Random::new(seed);
+        let layout = Layout::any(random);
+        let mut text = String::new();
+        layout.new_line(&mut text, 0, random);
+        add_value(&mut text, 1, &layout, random);
+        layout.new_line(&mut text, 0, random);
+        every_type(&text);
+        let at = random.below(text.len());
+        match random.below(5) {
+            0 => text.truncate(at),
+            1 => text.insert_str(at, ["\u{b}", "\u{a0}", "\0", "x", ",", "]", "}", "\""][random.below(8)]),
+            2 => drop(text.remove(at)),
+            3 => text.insert_str(at, "\n  "),
+            _ => text.push_str(["]", ",", "\n1", "\u{c}"][random.below(4)]),
+        }
+        every_type(&text);
+    }
 }
 
 proptest! {

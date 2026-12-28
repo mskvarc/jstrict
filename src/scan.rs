@@ -60,7 +60,7 @@ cfg_if! {
         #[cfg(test)]
         mod portable;
         pub(crate) use crate::scan::{
-            neon::{Neon as Baseline, WIDTH, stop_in_block, stops_in_block, stops_in_blocks, digits_in_block, last_integer, two_integers},
+            neon::{Neon as Baseline, WIDTH, stop_in_block, stops_in_block, stops_in_blocks, digits_in_block, last_integer, repeated, two_integers},
             one_level::{at_best_level, baseline},
         };
         #[cfg(test)]
@@ -71,7 +71,7 @@ cfg_if! {
         mod x86_64;
         pub(crate) use crate::scan::x86_64::{
             choice::{Baseline, at_best_level, baseline},
-            sse2::{WIDTH, stop_in_block, stops_in_block, stops_in_blocks, digits_in_block, last_integer, two_integers},
+            sse2::{WIDTH, stop_in_block, stops_in_block, stops_in_blocks, digits_in_block, last_integer, repeated, two_integers},
         };
         #[cfg(test)]
         pub(crate) use crate::scan::x86_64::choice::at_every_level;
@@ -80,7 +80,7 @@ cfg_if! {
         mod portable;
         pub(crate) use crate::scan::{
             one_level::{at_best_level, baseline},
-            portable::{Portable as Baseline, WIDTH, stop_in_block, stops_in_block, stops_in_blocks, digits_in_block, last_integer, two_integers},
+            portable::{Portable as Baseline, WIDTH, stop_in_block, stops_in_block, stops_in_blocks, digits_in_block, last_integer, repeated, two_integers},
         };
         #[cfg(test)]
         pub(crate) use crate::scan::one_level::at_every_level;

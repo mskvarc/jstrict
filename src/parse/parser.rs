@@ -21,7 +21,7 @@ use crate::{
         build::{Build, Innermost},
         fault::{Fault, Stopped},
         padded::PaddedText,
-        source::{Byte, Place, Reading, Source},
+        source::{Byte, Place, Reading, Source, whitespace::Turn},
         token::{self, Behind, Literal, Tokens, no_key, no_value},
     },
     scan::level::Level,
@@ -142,7 +142,7 @@ fn begin<'a, B: Build, L: Level>(
     build
         .open(open, container, start)
         .map_err(|refusal| source.stop(Fault::refused(refusal, start)))?;
-    Ok(tokens.token(bracket.behind()))
+    Ok(tokens.token_on_line(bracket.behind(), Turn::In))
 }
 
 /// Reads the key of a member of `open` and the colon (section 4), where `quote` is the first byte of the token that has

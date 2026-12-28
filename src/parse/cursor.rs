@@ -17,7 +17,7 @@ use crate::{
         limits::Limits,
         padded::{Padded, StackRoom, Utf8},
         parser,
-        source::{Byte, Place, Reading, Source},
+        source::{Byte, Place, Reading, Source, whitespace::Turn},
         token::{self, Behind, Literal, Tokens},
     },
     scan::{
@@ -105,12 +105,21 @@ impl<'a> TextCursor<'a> {
     /// Goes into the container that starts here and ends with `end`.
     #[inline(always)]
     fn enter(&mut self, end: u8) -> Next {
-        self.at = self.tokens.token(self.at.behind());
+        let behind = self.at.behind();
+        let first = behind.byte();
+        self.at = if first.value() > b' ' { first } else { self.token_on_inner_line(behind) };
         if self.first() != end {
             return Next::Another;
         }
         self.at = self.at.behind().byte();
         Next::Nothing
+    }
+
+    /// Returns the first byte behind the whitespace after an opening bracket. It tells the text that the lines are one level
+    /// further in from here on, so that the next ones are where it expects them.
+    #[inline(never)]
+    fn token_on_inner_line(&self, behind: Place<'a>) -> Byte<'a> {
+        self.tokens.token_on_line(behind, Turn::In)
     }
 
     /// Goes on from right behind an item to the next one, or behind the array.
@@ -351,6 +360,28 @@ mod tests {
             };
             assert_eq!(read_text(text.as_bytes(), read_all), Some(()), "{text}");
         }
+    }
+
+    /// The next line is only passed in one step if the text knows how far it's indented. A wrong guess is noticed and costs
+    /// time, so nothing but the guess itself shows the difference.
+    #[test]
+    fn the_lines_in_a_container_are_expected_where_they_are() {
+        let read = read_text(b"[\n    1,\n    {\n        \"a\": 2\n    }\n]", |mut cursor| {
+            let guess = |cursor: &TextCursor<'_>| format!("{:?}", cursor.tokens.source().lines().get());
+            let start = guess(&cursor);
+            assert_eq!(cursor.enter_array(), Next::Another);
+            let first = guess(&cursor);
+            assert_ne!(first, start);
+            assert!(cursor.short_integer().is_some() && cursor.next_item() == Next::Another);
+            assert_eq!(guess(&cursor), first);
+            assert_eq!(cursor.enter_object(), Next::Another);
+            assert_ne!(guess(&cursor), first);
+            assert!(cursor.plain_key().is_some() && cursor.short_integer().is_some());
+            assert_eq!((cursor.next_member(), guess(&cursor)), (Next::Nothing, first));
+            cursor.next_item();
+            cursor.is_at_end().then_some(())
+        });
+        assert_eq!(read, Some(()));
     }
 
     #[test]

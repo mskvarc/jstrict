@@ -247,3 +247,23 @@ fn turned(bytes: __m128i) -> __m128i {
 fn at_most_the_quote(turned: __m128i) -> __m128i {
     _mm_cmpeq_epi8(_mm_min_epu8(turned, _mm_set1_epi8(0x20)), turned)
 }
+
+/// Returns how often the byte `fill` comes at the start of `block`.
+///
+/// The memory safety of the parser depends on this being right, because the parser steps over that many bytes without a
+/// check.
+#[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+#[expect(clippy::inline_always, reason = "a call from the loop of the parser would spill its registers")]
+#[inline(always)]
+pub(crate) fn repeated(block: &[u8; 16], fill: u8) -> usize {
+    // SAFETY: `scan` declares this module only for targets that have SSE2.
+    let same = unsafe { marks_of(block, fill) };
+    (!same).trailing_zeros() as usize
+}
+
+/// Marks each byte that is `fill`. The bits above the lowest 16 are clear.
+#[inline]
+#[target_feature(enable = "sse2")]
+fn marks_of(block: &[u8; 16], fill: u8) -> u32 {
+    _mm_movemask_epi8(_mm_cmpeq_epi8(load(block), _mm_set1_epi8(fill.cast_signed()))).cast_unsigned()
+}

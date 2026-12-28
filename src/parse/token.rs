@@ -19,7 +19,7 @@ use crate::{
         escape::{Decode, Nobody, Unescaped},
         expected::Expected,
         fault::Stopped,
-        source::{Byte, Place, Source},
+        source::{Byte, Place, Source, whitespace::Turn},
     },
     scan::level::Level,
 };
@@ -78,6 +78,13 @@ impl<'a, L: Level> Tokens<'a, L> {
     #[inline(always)]
     pub(super) fn token(self, place: Place<'a>) -> Byte<'a> {
         place.token(self.level)
+    }
+
+    /// Like [`token`](Tokens::token), where the token can have a line of its own. `turn` is the level of that line,
+    /// compared with the last one.
+    #[inline(always)]
+    pub(super) fn token_on_line(self, place: Place<'a>, turn: Turn) -> Byte<'a> {
+        place.token_on_line(turn, self.source.lines())
     }
 
     /// Returns the end of a string that's a value, where `quote` is its opening quotation mark. That's its closing one
@@ -142,7 +149,7 @@ impl<'a, L: Level> Tokens<'a, L> {
         if colon.value() != b':' {
             return Err(self.source.stop_at(Expected::Colon, colon.place()));
         }
-        Ok(self.token(colon.behind()))
+        Ok(colon.behind().value_behind_colon())
     }
 
     /// Returns the place after the number that starts with `first`.
@@ -163,22 +170,33 @@ impl<'a, L: Level> Tokens<'a, L> {
         if let Some(quote) = place.quote_behind_comma() {
             return Ok(Behind::Next(quote));
         }
-        let token = self.token(place);
-        match token.value() {
-            b',' => Ok(Behind::Next(self.token(token.behind()))),
-            b'}' => Ok(Behind::Closed(token)),
-            _ => Err(no_end(self.source, token, Some(Container::Object))),
-        }
+        self.behind_value(place, Container::Object)
     }
 
     /// Reads what follows an item of an array that ends at `place`.
     #[inline(always)]
     pub(super) fn behind_item(self, place: Place<'a>) -> Result<Behind<'a>, Stopped> {
-        let token = self.token(place);
-        match token.value() {
-            b',' => Ok(Behind::Next(self.token(token.behind()))),
-            b']' => Ok(Behind::Closed(token)),
-            _ => Err(no_end(self.source, token, Some(Container::Array))),
+        self.behind_value(place, Container::Array)
+    }
+
+    /// Reads what follows a value in `container` that ends at `place`. A comma nearly always comes right behind the value,
+    /// so that's looked for before any whitespace.
+    #[inline(always)]
+    fn behind_value(self, place: Place<'a>, container: Container) -> Result<Behind<'a>, Stopped> {
+        if let Some(next) = place.token_behind_comma_on_line(self.source.lines()) {
+            return Ok(Behind::Next(next));
+        }
+        let token = self.token_on_line(place, Turn::Out);
+        let bracket = match container {
+            Container::Array => b']',
+            Container::Object => b'}',
+        };
+        if token.value() == bracket {
+            Ok(Behind::Closed(token))
+        } else if token.value() == b',' {
+            Ok(Behind::Next(self.token_on_line(token.behind(), Turn::Same)))
+        } else {
+            Err(no_end(self.source, token, Some(container)))
         }
     }
 

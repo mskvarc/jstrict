@@ -10,11 +10,13 @@ use crate::scan::{
     portable::{
         digits_in_block as digits_in_two_words,
         last_integer as last_integer_in_two_words,
+        repeated as repeated_in_bytes,
         stop_in_block as stop_in_two_words,
         stops_in_block as stops_in_two_words,
         stops_in_blocks as stops_in_eight_words,
         two_integers as two_integers_one_by_one,
     },
+    repeated,
     stop,
     stop_in_block,
     stops::Stops,
@@ -252,4 +254,20 @@ fn the_last_digits_of_a_block_are_an_integer_whatever_is_before_them() {
         }
     }
     assert_eq!(last_integer(b"9999999999999999", &[0xff; 16]), 9_999_999_999_999_999);
+}
+
+#[test]
+fn a_repeated_byte_is_counted_up_to_the_first_other_one() {
+    for fill in *b" \t" {
+        for (count, other) in (0..16).flat_map(|count| (0..=0xff_u8).map(move |other| (count, other))) {
+            let mut block = [fill; 16];
+            block[count] = other;
+            let expected = if other == fill { 16 } else { count };
+            assert_eq!(repeated(&block, fill), expected, "{other} at {count}");
+            assert_eq!(repeated_in_bytes(&block, fill), expected);
+            // What comes after the first other byte doesn't count.
+            block[15] = 0;
+            assert_eq!(repeated(&block, fill), expected.min(15), "{other} at {count}");
+        }
+    }
 }

@@ -157,3 +157,13 @@ fn marks(bytes: [u8; 8]) -> u64 {
     let no_solidus = ((word ^ (LOW * 0x5c)) & !HIGH) + LOW * 0x7f;
     !(above_the_quote & no_solidus | word) & HIGH
 }
+
+/// Returns how often the byte `fill` comes at the start of `block`.
+///
+/// The memory safety of the parser depends on this being right, because the parser steps over that many bytes without a
+/// check.
+#[expect(clippy::inline_always, reason = "a call from the loop of the parser would spill its registers")]
+#[inline(always)]
+pub(crate) fn repeated(block: &[u8; 16], fill: u8) -> usize {
+    block.iter().take_while(|&&byte| byte == fill).count()
+}

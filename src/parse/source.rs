@@ -1,7 +1,7 @@
 //! The text that the parser reads, by places in it.
 //!
-//! All pointers of the parser are here. The only other place in the parser with unsafe code is `read`, which takes over
-//! the buffer of a text. A [`Place`] is a pointer that's never past the end of the text, and [`PADDING`] zero bytes
+//! All pointers of the parser are here and in the parts of this module, one for each kind of thing that the parser steps
+//! over. A [`Place`] is a pointer that's never past the end of the text, and [`PADDING`] zero bytes
 //! follow the text. So every read of a fixed number of bytes stays in the buffer without a check.
 //!
 //! This rests on three things. [`PaddedText`] keeps the zero bytes after the text, and nothing else can create one. A
@@ -21,15 +21,18 @@ use crate::{
         expected::Expected,
         fault::{Fault, FaultKind, FirstFault, Stopped},
         padded::{PADDING, PaddedText},
+        source::whitespace::Indentation,
     },
     scan::level::Level,
 };
-use core::{marker::PhantomData, ptr::NonNull};
+use core::{cell::Cell, marker::PhantomData, ptr::NonNull};
 
 mod escape;
 mod number;
+mod punctuation;
 mod string;
 mod text;
+pub(super) mod whitespace;
 
 /// A text while somebody reads it.
 pub(super) struct Reading<'t> {
@@ -37,6 +40,8 @@ pub(super) struct Reading<'t> {
     padded: PaddedText<'t>,
     /// The fault that the reader has stopped at.
     fault: FirstFault,
+    /// What its lines have looked like so far.
+    lines: Cell<Indentation>,
 }
 
 /// The text.
@@ -71,10 +76,21 @@ pub(super) struct Byte<'a> {
 impl<'t> Reading<'t> {
     /// Starts reading `padded`.
     pub(super) fn new(padded: PaddedText<'t>) -> Reading<'t> {
+        Reading::after(padded, Indentation::START)
+    }
+
+    /// Goes on reading `padded`, for a caller who has read a part of it before. Its lines have looked like `lines`.
+    pub(super) fn after(padded: PaddedText<'t>, lines: Indentation) -> Reading<'t> {
         Reading {
             padded,
             fault: FirstFault::default(),
+            lines: Cell::new(lines),
         }
+    }
+
+    /// Returns what the lines have looked like so far, for [`after`](Reading::after).
+    pub(super) fn lines(&self) -> Indentation {
+        self.lines.get()
     }
 
     /// Returns the fault that a reader has stopped at.
@@ -84,6 +100,12 @@ impl<'t> Reading<'t> {
 }
 
 impl<'a> Source<'a> {
+    /// Returns what the lines have looked like so far, for whoever steps over whitespace.
+    #[inline(always)]
+    pub(super) fn lines(self) -> &'a Cell<Indentation> {
+        &self.reading.lines
+    }
+
     /// Returns the text that `reading` is about.
     #[inline(always)]
     pub(super) fn new(reading: &'a Reading<'a>) -> Source<'a> {
@@ -287,108 +309,11 @@ impl<'a> Place<'a> {
         is_here.then(|| unsafe { self.add(N) })
     }
 
-    /// Returns the quotation mark of the next string if one ends here, with its closing quotation mark, and only a comma is
-    /// between the two. Otherwise it returns `None`.
-    #[expect(unsafe_code, reason = "a step over bytes that are known needs no check")]
-    #[inline(always)]
-    pub(super) fn quote_behind_string(self) -> Option<Byte<'a>> {
-        let word = u32::from_le_bytes(*self.read());
-        // The fourth byte can be anything.
-        (word << 8 == u32::from_le_bytes(*b"\0\",\"")).then(|| Byte {
-            // SAFETY: neither the quotation mark nor the comma is a zero byte, so both are in the text.
-            place: unsafe { self.add(2) },
-            value: b'"',
-        })
-    }
-
-    /// Returns the quotation mark after a comma that is here, or `None` if there's anything else.
-    #[inline(always)]
-    pub(super) fn quote_behind_comma(self) -> Option<Byte<'a>> {
-        self.starts_with(b",\"").then(|| Byte {
-            place: Byte { place: self, value: b',' }.behind(),
-            value: b'"',
-        })
-    }
-
-    /// Returns the byte after a comma that is here, unless that is whitespace. Returns `None` if there's anything else.
-    #[inline(always)]
-    pub(super) fn token_behind_comma(self) -> Option<Byte<'a>> {
-        let next = Byte::at(self.behind_name(b",")?);
-        (next.value > b' ').then_some(next)
-    }
-
-    /// Returns the byte after a colon that is here, or after the colon and a space. Returns `None` if there's anything else
-    /// or more whitespace.
-    #[inline(always)]
-    pub(super) fn token_behind_colon(self) -> Option<Byte<'a>> {
-        let next = Byte::at(self.behind_name(b":")?);
-        if next.value > b' ' {
-            return Some(next);
-        }
-        let next = Byte::at(self.behind_name(b": ")?);
-        (next.value > b' ').then_some(next)
-    }
-
-    /// Returns the first byte of the value of a member whose key ends here, with its closing quotation mark. Returns `None`
-    /// if there's anything but a colon and at most one space between the two.
-    ///
-    /// One load and one comparison take the quotation mark and the colon together, which is all there is in a text without
-    /// spaces, and nearly all in an indented one.
-    #[expect(unsafe_code, reason = "a step over bytes that are known needs no check")]
-    #[inline(always)]
-    pub(super) fn value_behind_key(self) -> Option<Byte<'a>> {
-        let word = u32::from_le_bytes(*self.read());
-        let [quote, colon, first, second] = word.to_le_bytes();
-        if u16::from_le_bytes([quote, colon]) != u16::from_le_bytes(*b"\":") {
-            return None;
-        }
-        if first > b' ' {
-            // SAFETY: neither the quotation mark nor the colon is a zero byte, so both are in the text.
-            let place = unsafe { self.add(2) };
-            return Some(Byte { place, value: first });
-        }
-        (first == b' ' && second > b' ').then(|| Byte {
-            // SAFETY: the quotation mark, the colon and the space aren't zero bytes, so all of them are in the text.
-            place: unsafe { self.add(3) },
-            value: second,
-        })
-    }
-
     /// Returns the first byte of the next token from here on, after any whitespace (RFC 8259 section 2).
     #[inline(always)]
     pub(super) fn token<L: Level>(self, _: L) -> Byte<'a> {
         let byte = Byte::at(self);
         if byte.value > b' ' { byte } else { self.token_behind_whitespace() }
-    }
-
-    /// Like [`Place::token`], for when there may be something to skip.
-    #[cold]
-    #[inline(never)]
-    fn token_behind_whitespace(self) -> Byte<'a> {
-        let mut byte = Byte::at(self);
-        loop {
-            // The compiler unrolls these steps, so the CPU learns for each one how often it's the last.
-            for _ in 0..8 {
-                if !matches!(byte.value, b' ' | b'\t' | b'\n' | b'\r') {
-                    return byte;
-                }
-                byte = Byte::at(byte.behind());
-            }
-            byte = Byte::at(byte.place.behind_indentation());
-        }
-    }
-
-    /// Skips eight spaces at a time, and returns the first place where fewer than eight follow.
-    #[expect(unsafe_code, reason = "a step over bytes that are known needs no check")]
-    #[inline(always)]
-    fn behind_indentation(self) -> Place<'a> {
-        let mut place = self;
-        while place.starts_with(b"        ") {
-            // SAFETY: a space isn't a zero byte, and `PaddedText` has zero bytes right after the text, so all eight are
-            // in the text.
-            place = unsafe { place.add(8) };
-        }
-        place
     }
 }
 

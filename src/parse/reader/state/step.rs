@@ -23,7 +23,7 @@ use crate::{
             text::ReaderText,
             token::Token,
         },
-        source::Byte,
+        source::{Byte, whitespace::Turn},
         token::{Behind, Literal, Tokens, literal, no_key, no_value},
     },
     scan::level::Level,
@@ -78,14 +78,14 @@ impl<'a> State<'a> {
                 Behind::Closed(bracket) => return Some(Ok(closing(self.close(source.offset(bracket.behind()))))),
             },
             Next::FirstKey => {
-                let first = tokens.token(place);
+                let first = tokens.token_on_line(place, Turn::In);
                 if first.value() == b'}' {
                     return Some(Ok(closing(self.close(source.offset(first.behind())))));
                 }
                 return self.key(tokens, text, first, strings);
             }
             Next::FirstItem => {
-                let first = tokens.token(place);
+                let first = tokens.token_on_line(place, Turn::In);
                 if first.value() == b']' {
                     return Some(Ok(closing(self.close(source.offset(first.behind())))));
                 }
