@@ -1,41 +1,103 @@
 //! Decodes strings with an escape (RFC 8259 section 7).
 //!
-//! Most strings don't have one, so this code can afford to work with offsets and check every one of them.
+//! The characters between two escapes are copied 16 bytes at a time, in the same step that looks for the next escape. An
+//! escape that is right is read by `parse::source`. If one isn't, it's read again from its offset with a check of every
+//! byte, which finds out what is wrong and where.
 
 use crate::{
-    document::Decoded,
+    memory::NoMemory,
     parse::{
         expected::Expected,
-        fault::{Fault, FaultKind},
-        source::{Byte, Source},
+        fault::{Fault, FaultKind, Stopped},
+        source::{Byte, Place, Source},
     },
-    scan::baseline,
+    scan::level::{Level, Task},
 };
 
-/// Reads the string whose first character is at `start` and whose first escape, or first fault, is at `stop`. Adds its
-/// text to `decoded`, and returns the number it has there and the offset after its closing quotation mark.
+mod unescaped;
+
+pub(super) use crate::parse::escape::unescaped::{Nobody, Receive, Unescaped};
+
+/// Decodes the rest of a string.
+pub(super) struct Decode<'a, R> {
+    /// The text that the string is in.
+    pub(super) source: Source<'a>,
+    /// The first byte of the rest.
+    pub(super) stop: Byte<'a>,
+    /// What gets the string. It has what comes before the rest already.
+    pub(super) receiver: R,
+}
+
+impl<'a, R: Receive> Task for Decode<'a, R> {
+    /// The place after the closing quotation mark.
+    type Answer = Result<Place<'a>, Stopped>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "a function that takes a level has to be part of the one that is compiled for it"
+    )]
+    #[inline(always)]
+    fn at<L: Level>(self, level: L) -> Result<Place<'a>, Stopped> {
+        let Decode {
+            source,
+            stop,
+            receiver: mut string,
+        } = self;
+        let mut next = stop;
+        loop {
+            if next.value() != b'\\' {
+                let plain = next.place().plain(level);
+                string
+                    .push(plain.block, plain.length)
+                    .map_err(|NoMemory| source.no_memory(source.offset(next.place())))?;
+                next = plain.behind;
+                if plain.length == plain.block.len() {
+                    continue;
+                }
+            }
+            match next.value() {
+                b'"' => {
+                    end(string);
+                    return Ok(next.behind());
+                }
+                b'\\' => {
+                    let (block, length, behind) = if let Some((character, behind)) = next.place().short_escape() {
+                        ([character, 0, 0, 0], 1, behind)
+                    } else if let Some((character, behind)) = next.place().unicode_escape() {
+                        let mut block = [0; 4];
+                        let length = character.encode_utf8(&mut block).len();
+                        (block, length, behind)
+                    } else {
+                        return Err(source.stop(fault(source, source.offset(next.place()))));
+                    };
+                    let [b0, b1, b2, b3] = block;
+                    let block = [b0, b1, b2, b3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+                    string.push(&block, length).map_err(|NoMemory| source.no_memory(source.offset(next.place())))?;
+                    next = behind.byte();
+                }
+                _ => return Err(source.stop_at(Expected::StringCharacter, next.place())),
+            }
+        }
+    }
+}
+
+/// Appends the whole string.
+#[expect(unsafe_code, reason = "the bytes come from a text")]
+#[inline]
+fn end<R: Receive>(string: R) {
+    // SAFETY: the string is made of characters. Between two escapes there are whole ones, because the text is UTF-8 and a
+    // backslash or a quotation mark is never a part of another character. In between is one byte of ASCII, or what
+    // `encode_utf8` has written.
+    unsafe { string.finish() };
+}
+
+/// Returns the fault of the escape whose backslash is at `start`.
 #[cold]
 #[inline(never)]
-pub(super) fn decode<'a>(source: Source<'a>, start: usize, stop: Byte<'a>, decoded: &mut Decoded) -> Result<(u32, usize), Fault> {
-    let mut plain = start;
-    let mut stop = stop;
-    loop {
-        let end = source.offset(stop.place());
-        let run = source.part(plain..end).ok_or_else(|| source.unexpected_at(Expected::StringCharacter, end))?;
-        decoded.push_str(run).map_err(|_| Fault::no_memory(end))?;
-        match stop.value() {
-            b'"' => {
-                let string = decoded.finish().map_err(|_| Fault::no_memory(end))?;
-                return Ok((string, end + 1));
-            }
-            b'\\' => {
-                let (character, behind) = escape(source, end)?;
-                decoded.push(character).map_err(|_| Fault::no_memory(end))?;
-                plain = behind;
-                stop = source.place(behind).string_end(baseline());
-            }
-            _ => return Err(source.unexpected_at(Expected::StringCharacter, end)),
-        }
+fn fault(source: Source<'_>, start: usize) -> Fault {
+    match escape(source, start) {
+        Ok(_) => Fault::new(FaultKind::InvalidEscape, start),
+        Err(fault) => fault,
     }
 }
 
@@ -103,13 +165,13 @@ mod tests {
         expected::Expected,
         fault::{Fault, FaultKind},
         padded::Padded,
-        source::Source,
+        source::{Reading, Source},
     };
     use alloc::format;
 
     /// The character of the escape at `start` of `text`, and the offset behind it.
     fn read(text: &str, start: usize) -> Result<(char, usize), Fault> {
-        escape(Source::new(&Padded::copy(text).unwrap().lend()), start)
+        escape(Source::new(&Reading::new(Padded::copy(text).unwrap().lend())), start)
     }
 
     #[test]

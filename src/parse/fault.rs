@@ -1,10 +1,11 @@
 //! Why the parser core stops, before that becomes an error with a line and a column.
 
 use crate::parse::{build::Refusal, expected::Expected};
+use core::cell::Cell;
 
 /// The first fault of a text.
 ///
-/// It fits into two registers, because every function of the parser core can return one.
+/// The parser core doesn't return it but leaves it in a [`FirstFault`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Fault {
     /// What is wrong.
@@ -12,6 +13,35 @@ pub(super) struct Fault {
     /// The byte at which the fault starts. For an escape that's its backslash, and for half a surrogate pair it's the
     /// backslash of the first escape. For a text that ends too early it's the length of the text.
     pub(super) offset: usize,
+}
+
+/// Where the parser core leaves the fault that it stops at.
+///
+/// Every function of the core can find one, and most of them return a place in the text otherwise. A fault in the same
+/// `Result` would make it too large for the registers. So they return [`Stopped`], which has no size.
+#[derive(Default)]
+pub(super) struct FirstFault(Cell<Option<Fault>>);
+
+/// The parser core has stopped at a fault, which is in the [`FirstFault`]. Only [`FirstFault::stop`] creates one.
+#[derive(Debug)]
+pub(super) struct Stopped(());
+
+impl FirstFault {
+    /// Stops at `fault`.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn stop(&self, fault: Fault) -> Stopped {
+        self.0.set(Some(fault));
+        Stopped(())
+    }
+
+    /// Returns the fault that the parser has stopped at.
+    #[cold]
+    pub(super) fn found(&self, _: Stopped) -> Fault {
+        let fault = self.0.get();
+        debug_assert!(fault.is_some(), "whoever stops leaves a fault");
+        fault.unwrap_or(Fault::new(FaultKind::NoMemory, 0))
+    }
 }
 
 /// What is wrong with a text.

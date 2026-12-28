@@ -58,8 +58,9 @@ pub(super) trait Build {
     /// around it again. If no container is open, there's nothing to end.
     fn close(&mut self, innermost: &mut Innermost, end: usize) -> Result<(), NoMemory>;
 
-    /// Returns the list that strings with an escape are decoded into.
-    fn decoded(&mut self) -> &mut Decoded;
+    /// Returns the list that strings with an escape are decoded into, or `None` if nobody needs them. Then their number
+    /// is 0.
+    fn decoded(&mut self) -> Option<&mut Decoded>;
 }
 
 /// Why a [`Build`] refuses a value.

@@ -24,7 +24,7 @@ use crate::{
         ParseError,
         limits::Limits,
         reader::state::{State, Step, Strings},
-        source::Source,
+        source::{Reading, Source},
         text_of_string,
         token::Tokens,
     },
@@ -324,8 +324,8 @@ impl<'a> Reader<'a> {
     /// Reads the next token.
     #[inline]
     fn advance(&mut self, strings: Strings) -> Step<'a> {
-        let padded = self.text.lend();
-        self.state.step(Tokens::new(Source::new(&padded), baseline()), &self.text, strings)
+        let reading = Reading::new(self.text.lend());
+        self.state.step(Tokens::new(Source::new(&reading), baseline()), &self.text, strings)
     }
 
     /// Like [`Reader::advance`], for a token that nobody gets.

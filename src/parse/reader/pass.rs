@@ -11,11 +11,10 @@
 
 use crate::{
     parse::{
-        WHITESPACE,
         build::{Check, Limited, ValuesLeft},
         padded::PaddedText,
         parser,
-        source::Source,
+        source::{Reading, Source},
         token::Tokens,
     },
     scan::level::{Level, Task},
@@ -47,15 +46,17 @@ impl Task for Pass<'_> {
     #[inline(always)]
     fn at<L: Level>(self, level: L) -> Option<Passed> {
         let Pass { text, start, levels, values } = self;
-        let source = Source::new(text);
+        let reading = Reading::new(*text);
+        let source = Source::new(&reading);
         let tokens = Tokens::new(source, level);
         let mut check = Check::default();
         let mut build = Limited::new(&mut check, levels, ValuesLeft(values));
         let behind = parser::value(tokens, tokens.token(source.place(start)), &mut build).ok()?;
-        // The core has read on to the next token.
-        let passed = source.part(start..source.offset(behind.place()))?;
+        // The core has read on to the next token, so there can be whitespace after the bracket.
+        let passed = source.between(source.place(start), behind.place());
+        let bracket = passed.iter().rposition(|&byte| byte > b' ')?;
         Some(Passed {
-            end: start + passed.trim_end_matches(WHITESPACE).len(),
+            end: start + bracket + 1,
             values: build.into_values().0,
         })
     }

@@ -63,7 +63,7 @@ pub(super) fn read_value(bytes: &[u8], limits: Limits) -> Result<Value, ParseErr
         let (text, (table, _)) = read_nodes(bytes, limits)?;
         return value_of_nodes(text.text(), &table, ROOT).map_err(|NoMemory| no_memory_behind(text.text(), limits));
     }
-    let text = Padded::copy(check(bytes, limits)?).map_err(|NoMemory| no_memory_for_text(limits))?;
+    let text = copy_checked(bytes, limits)?;
     let mut value = ValueOfText::new(text.text());
     let end = at_best_level(Parse {
         text: &text,
@@ -82,19 +82,43 @@ pub(super) fn read_value(bytes: &[u8], limits: Limits) -> Result<Value, ParseErr
 }
 
 /// Like [`check_value`], for bytes that may not be UTF-8.
+#[expect(unsafe_code, reason = "the standard library has no function that takes the word of another check")]
 pub(super) fn check_value_in_bytes(bytes: &[u8]) -> Result<&str, ParseError> {
-    check_value(check(bytes, Limits::NONE)?)
+    if bytes.len() <= SHORT {
+        return check_value(check(bytes, Limits::NONE)?);
+    }
+    check_padded(&copy_checked(bytes, Limits::NONE)?)?;
+    // SAFETY: `copy_checked` has found the bytes to be UTF-8.
+    Ok(trim(unsafe { str::from_utf8_unchecked(bytes) }))
 }
 
 /// Checks that `text` is a JSON text, and returns the value in it without the whitespace around it.
 pub(super) fn check_value(text: &str) -> Result<&str, ParseError> {
-    let mut room = [0; SHORT + PADDING];
-    let short = PaddedText::copy_to(&mut room, text);
-    if short.is_none_or(|short| at_best_level(CheckGrammar(short)).is_err()) {
+    if !is_short_and_valid(text) {
         check_length(text)?;
         check_padded(&Padded::copy(text).map_err(|NoMemory| no_memory_for_text(Limits::NONE))?)?;
     }
-    Ok(text.trim_matches(WHITESPACE))
+    Ok(trim(text))
+}
+
+/// Whether `text` is a JSON text of at most [`SHORT`] bytes. The smaller of the two rooms takes less time to clear.
+fn is_short_and_valid(text: &str) -> bool {
+    let is_valid = |room: &mut [u8]| PaddedText::copy_to(room, text.as_bytes()).is_some_and(|text| at_best_level(CheckGrammar(text)).is_ok());
+    if text.len() <= SHORT / 8 {
+        is_valid(&mut [0; SHORT / 8 + PADDING])
+    } else {
+        text.len() <= SHORT && is_valid(&mut [0; SHORT + PADDING])
+    }
+}
+
+/// Removes the whitespace around a value. Most texts have none, so this looks for it first.
+fn trim(text: &str) -> &str {
+    let is_plain = |byte: Option<&u8>| byte.is_some_and(|&byte| byte > b' ');
+    if is_plain(text.as_bytes().first()) && is_plain(text.as_bytes().last()) {
+        text
+    } else {
+        text.trim_matches(WHITESPACE)
+    }
 }
 
 /// Like [`check_value`], for a text that keeps its buffer. If it's long, the parser reads it right there and not in a
@@ -135,7 +159,7 @@ fn check_padded(text: &Padded) -> Result<(), ParseError> {
 
 /// Reads a JSON text, and returns a copy of it together with its nodes.
 pub(super) fn read_nodes(bytes: &[u8], limits: Limits) -> Result<(Padded, Nodes), ParseError> {
-    let text = Padded::copy(check(bytes, limits)?).map_err(|NoMemory| no_memory_for_text(limits))?;
+    let text = copy_checked(bytes, limits)?;
     let nodes = nodes(&text, limits)?;
     Ok((text, nodes))
 }
@@ -165,6 +189,16 @@ fn check(bytes: &[u8], limits: Limits) -> Result<&str, ParseError> {
         Ok(text) if text.len() <= limits.longest as usize => Ok(text),
         Ok(_) | Err(_) => Err(first_error(bytes, limits)),
     }
+}
+
+/// Returns a copy of the bytes if they're UTF-8 and not too many. Otherwise the error is the same as that of [`check`].
+fn copy_checked(bytes: &[u8], limits: Limits) -> Result<Padded, ParseError> {
+    if bytes.len() <= limits.longest as usize
+        && let Some(text) = Padded::copy_checked(bytes).map_err(|NoMemory| no_memory_for_text(limits))?
+    {
+        return Ok(text);
+    }
+    Err(first_error(bytes, limits))
 }
 
 /// Like [`check`], for bytes that become a text in the same buffer.

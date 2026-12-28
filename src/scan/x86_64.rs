@@ -100,6 +100,11 @@ impl StringScan for Sse2 {
     fn stop_in_32(self, block: &[u8; 32]) -> Option<usize> {
         sse2::stop_in_32(block)
     }
+
+    #[inline]
+    fn stop_in_64(self, block: &[u8; 64]) -> Option<usize> {
+        sse2::stop_in_64(block)
+    }
 }
 
 /// Nothing after SSE2 finds these bytes faster in 16 bytes.
@@ -114,6 +119,11 @@ impl StringScan for Sse42 {
     #[inline]
     fn stop_in_32(self, block: &[u8; 32]) -> Option<usize> {
         sse2::stop_in_32(block)
+    }
+
+    #[inline]
+    fn stop_in_64(self, block: &[u8; 64]) -> Option<usize> {
+        sse2::stop_in_64(block)
     }
 }
 
@@ -134,6 +144,18 @@ impl StringScan for Avx2 {
     fn stop_in_32(self, block: &[u8; 32]) -> Option<usize> {
         // SAFETY: an `Avx2` only exists where the CPU has these instructions.
         let marks = unsafe { avx2::marks_in_32(block) };
+        (marks != 0).then(|| marks.trailing_zeros() as usize)
+    }
+
+    #[expect(unsafe_code, reason = "a function for a feature is only safe to call where the CPU has it")]
+    #[inline]
+    fn stop_in_64(self, block: &[u8; 64]) -> Option<usize> {
+        let ([low, high], []) = block.as_chunks::<32>() else { return Some(0) };
+        // SAFETY: an `Avx2` only exists where the CPU has these instructions.
+        let low = unsafe { avx2::marks_in_32(low) };
+        // SAFETY: an `Avx2` only exists where the CPU has these instructions.
+        let high = unsafe { avx2::marks_in_32(high) };
+        let marks = u64::from(low) | u64::from(high) << 32;
         (marks != 0).then(|| marks.trailing_zeros() as usize)
     }
 }

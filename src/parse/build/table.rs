@@ -67,7 +67,7 @@ impl Build for TableBuilder {
     }
 
     #[inline]
-    fn decoded(&mut self) -> &mut Decoded {
-        self.decoded_strings()
+    fn decoded(&mut self) -> Option<&mut Decoded> {
+        Some(self.decoded_strings())
     }
 }

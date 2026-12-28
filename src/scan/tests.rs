@@ -30,18 +30,21 @@ fn stops_of(block: &[u8]) -> Vec<usize> {
     (0..block.len()).filter(|&position| stops_a_string(block[position])).collect()
 }
 
-/// Finds the first stop in 32 bytes, and in each half of them, at the level that it runs at.
+/// Finds the first stop in 64 bytes, and in each half and quarter of them, at the level that it runs at.
 #[derive(Clone, Copy)]
-struct FirstStop([u8; 32]);
+struct FirstStop([u8; 64]);
 
 impl Task for FirstStop {
     type Answer = ();
 
     fn at<L: Level>(self, level: L) {
         let FirstStop(block) = self;
-        assert_eq!(level.stop_in_32(&block), stops_of(&block).first().copied(), "{block:x?}");
-        for half in block.as_chunks::<16>().0 {
-            assert_eq!(level.stop_in_16(half), stops_of(half).first().copied(), "{half:x?}");
+        assert_eq!(level.stop_in_64(&block), stops_of(&block).first().copied(), "{block:x?}");
+        for half in block.as_chunks::<32>().0 {
+            assert_eq!(level.stop_in_32(half), stops_of(half).first().copied(), "{half:x?}");
+        }
+        for quarter in block.as_chunks::<16>().0 {
+            assert_eq!(level.stop_in_16(quarter), stops_of(quarter).first().copied(), "{quarter:x?}");
         }
     }
 }
@@ -81,12 +84,12 @@ fn every_level_judges_every_byte_right_at_every_position() {
     let others: &[u8] = if cfg!(miri) { b"7" } else { b"a7\xff" };
     for &other in others {
         for byte in 0..=0xff {
-            for position in 0..32 {
-                let mut block = [other; 32];
+            for position in 0..64 {
+                let mut block = [other; 64];
                 block[position] = byte;
                 at_every_level(FirstStop(block));
                 // A stop after it isn't the first one.
-                block[31] = b'"';
+                block[63] = b'"';
                 at_every_level(FirstStop(block));
             }
         }

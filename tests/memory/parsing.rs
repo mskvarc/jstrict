@@ -21,8 +21,8 @@ fn fault(error: &ParseError) -> (ParseErrorKind, usize) {
     (error.kind(), error.location().span().start())
 }
 
-/// Eight nodes of 16 bytes are reserved for the shortest text, and 16 bytes stand behind each.
-const FOR_ANY_TEXT: usize = 8 * 16 + 16;
+/// Eight nodes of 16 bytes are reserved for the shortest text, and 64 bytes stand behind each.
+const FOR_ANY_TEXT: usize = 8 * 16 + 64;
 
 #[test]
 fn a_document_holds_less_than_20_bytes_for_each_byte_of_its_text() {
@@ -63,14 +63,14 @@ fn a_text_whose_values_find_no_memory_is_too_large() {
     assert_eq!(parse_with_blocks_of(1_600, &numbers), too_large(0));
 }
 
-/// The copy of the text takes 9,020 bytes. The start of the string takes 6,000, and with its escape it has to move, to 12,000
-/// or at least 6,751.
+/// The copy of the text takes 9,068 bytes. The start of the string takes 6,032 with a little room behind it, and what does not
+/// fit there has to move it, to 12,064 or at least 6,831. The nodes take 64 bytes, because there is no memory for more.
 #[test]
 fn a_text_whose_decoded_string_finds_no_memory_is_too_large() {
     let text = format!("\"{}\\n{}\"", "a".repeat(6_000), "a".repeat(3_000));
     let parse = || Document::parse(&text).map(drop);
-    assert_eq!(parse_with_at_most(15_600, parse), Err((ParseErrorKind::InputTooLarge, 6_001)));
-    assert_eq!(parse_with_at_most(26_500, parse), Ok(()));
+    assert_eq!(parse_with_at_most(15_600, parse), Err((ParseErrorKind::InputTooLarge, 6_019)));
+    assert_eq!(parse_with_at_most(27_300, parse), Ok(()));
 }
 
 /// The lists of a value are many times as long as the text of its numbers.
@@ -270,9 +270,10 @@ fn a_reader_that_finds_no_memory_says_that_the_text_is_too_large() {
             );
         }
     }
+    // The buffer that the string is decoded in doubles until it has 166 KB, so there is memory for it and none for the copy.
     let mut reader = options.reader(&decoded[0]);
     let read = || reader.try_for_each(|token| token.map(drop));
-    assert_eq!(parse_with_at_most(150_000, read), Err((ParseErrorKind::InputTooLarge, 1)));
+    assert_eq!(parse_with_at_most(260_000, read), Err((ParseErrorKind::InputTooLarge, 1)));
     // The copy of the text itself.
     let mut reader = holding_at_most(100_000, || options.reader(&deep));
     assert_eq!(reader.next().unwrap().map_err(|error| fault(&error)), Err((ParseErrorKind::InputTooLarge, 0)));

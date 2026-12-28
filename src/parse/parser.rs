@@ -16,12 +16,12 @@
 
 use crate::{
     kind::Container,
+    memory::NoMemory,
     parse::{
         build::{Build, Innermost},
-        escape,
-        fault::Fault,
+        fault::{Fault, Stopped},
         padded::PaddedText,
-        source::{Byte, Source},
+        source::{Byte, Place, Reading, Source},
         token::{self, Behind, Literal, Tokens, no_key, no_value},
     },
     scan::level::Level,
@@ -30,43 +30,41 @@ use crate::{
 /// Reads `JSON-text = ws value ws` (RFC 8259 section 2), and passes what it finds to `build`, up to the first fault.
 #[inline(always)]
 pub(super) fn read<B: Build, L: Level>(text: &PaddedText<'_>, build: &mut B, level: L) -> Result<(), Fault> {
-    let tokens = Tokens::new(Source::new(text), level);
-    let behind = value(tokens, tokens.first(), build)?;
-    tokens.end(behind)
+    let reading = Reading::new(*text);
+    let tokens = Tokens::new(Source::new(&reading), level);
+    value(tokens, tokens.first(), build)
+        .and_then(|behind| tokens.end(behind))
+        .map_err(|stopped| reading.fault(stopped))
 }
 
 /// Reads one value and everything in it, where `token` is its first byte, and passes what it finds to `build`. Returns
 /// the first byte of the token after it.
 #[inline(always)]
-pub(super) fn value<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, mut token: Byte<'a>, build: &mut B) -> Result<Byte<'a>, Fault> {
+pub(super) fn value<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, mut token: Byte<'a>, build: &mut B) -> Result<Byte<'a>, Stopped> {
     let source = tokens.source();
     let mut open = Innermost::TEXT;
     loop {
-        if open.container() == Some(Container::Object) {
-            if token.value() != b'"' {
-                return Err(no_key(source, token, open.children()));
-            }
-            token = key(tokens, build, token)?;
-        }
         open.count_child();
-        token = match token.value() {
+        let mut behind = match token.value() {
             b'"' => {
                 start(source, build, token)?;
                 string(tokens, build, token)?
             }
             b'{' => {
-                token = begin(tokens, build, &mut open, Container::Object, token)?;
-                if token.value() != b'}' {
+                let first = begin(tokens, build, &mut open, Container::Object, token)?;
+                if first.value() != b'}' {
+                    token = key(tokens, build, &open, first)?;
                     continue;
                 }
-                token
+                close(source, build, &mut open, first)?
             }
             b'[' => {
-                token = begin(tokens, build, &mut open, Container::Array, token)?;
-                if token.value() != b']' {
+                let first = begin(tokens, build, &mut open, Container::Array, token)?;
+                if first.value() != b']' {
+                    token = first;
                     continue;
                 }
-                token
+                close(source, build, &mut open, first)?
             }
             b'-' | b'0'..=b'9' => {
                 start(source, build, token)?;
@@ -76,41 +74,44 @@ pub(super) fn value<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, mut token: By
                 if matches!(first, b'f' | b'n' | b't') {
                     start(source, build, token)?;
                 }
-                match literal(tokens, build, token)? {
+                match literal(source, build, token)? {
                     Some(behind) => behind,
                     None => return Err(no_value(source, token, open.container(), open.children())),
                 }
             }
         };
-        match next_value(tokens, build, &mut open, &mut token)? {
-            Some(next) => token = next,
-            None => return Ok(token),
-        }
+        // Leaves every container that ends here, and goes on to the next item or member (sections 4 and 5).
+        token = loop {
+            match open.container() {
+                Some(Container::Object) => match tokens.behind_member(behind)? {
+                    Behind::Next(quote) => break key(tokens, build, &open, quote)?,
+                    Behind::Closed(bracket) => behind = close(source, build, &mut open, bracket)?,
+                },
+                Some(Container::Array) => match tokens.behind_item(behind)? {
+                    Behind::Next(item) => break item,
+                    Behind::Closed(bracket) => behind = close(source, build, &mut open, bracket)?,
+                },
+                None => return Ok(tokens.token(behind)),
+            }
+        };
     }
 }
 
-/// Reads what follows a value (sections 4 and 5). Leaves every container that ends at `token`, then moves past the
-/// comma to the next item or member. Returns `None` once the outermost value is complete, and then `token` is the first
-/// byte of the token after it.
+/// Leaves the innermost container, whose closing bracket is `bracket`. Returns the place after it.
 #[inline(always)]
-fn next_value<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, open: &mut Innermost, token: &mut Byte<'a>) -> Result<Option<Byte<'a>>, Fault> {
-    while let Some(container) = open.container() {
-        match tokens.behind_value(container, *token)? {
-            Behind::Next(next) => return Ok(Some(next)),
-            Behind::Closed(behind) => {
-                let end = tokens.source().offset(behind);
-                build.close(open, end).map_err(|_| Fault::no_memory(end))?;
-                *token = tokens.token(behind);
-            }
-        }
-    }
-    Ok(None)
+fn close<'a, B: Build>(source: Source<'a>, build: &mut B, open: &mut Innermost, bracket: Byte<'a>) -> Result<Place<'a>, Stopped> {
+    let behind = bracket.behind();
+    let end = source.offset(behind);
+    build.close(open, end).map_err(|_| source.no_memory(end))?;
+    Ok(behind)
 }
 
 /// Tells `build` that a value starts at `first`.
 #[inline(always)]
-fn start<'a, B: Build>(source: Source<'a>, build: &mut B, first: Byte<'a>) -> Result<(), Fault> {
-    build.start_value().map_err(|refusal| Fault::refused(refusal, source.offset(first.place())))
+fn start<'a, B: Build>(source: Source<'a>, build: &mut B, first: Byte<'a>) -> Result<(), Stopped> {
+    build
+        .start_value()
+        .map_err(|refusal| source.stop(Fault::refused(refusal, source.offset(first.place()))))
 }
 
 /// Enters the `container` whose bracket is `bracket`, and returns the first byte of the token after the bracket.
@@ -121,74 +122,94 @@ fn begin<'a, B: Build, L: Level>(
     open: &mut Innermost,
     container: Container,
     bracket: Byte<'a>,
-) -> Result<Byte<'a>, Fault> {
-    start(tokens.source(), build, bracket)?;
-    let start = tokens.source().offset(bracket.place());
-    build.open(open, container, start).map_err(|refusal| Fault::refused(refusal, start))?;
+) -> Result<Byte<'a>, Stopped> {
+    let source = tokens.source();
+    start(source, build, bracket)?;
+    let start = source.offset(bracket.place());
+    build
+        .open(open, container, start)
+        .map_err(|refusal| source.stop(Fault::refused(refusal, start)))?;
     Ok(tokens.token(bracket.behind()))
 }
 
-/// Reads the key of a member and the colon (section 4). Returns the first byte of the value.
+/// Reads the key of a member of `open` and the colon (section 4), where `quote` is the first byte of the token that has
+/// to be the key. Returns the first byte of the value.
 #[inline(always)]
-fn key<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, quote: Byte<'a>) -> Result<Byte<'a>, Fault> {
+fn key<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, open: &Innermost, quote: Byte<'a>) -> Result<Byte<'a>, Stopped> {
     let source = tokens.source();
+    if quote.value() != b'"' {
+        return Err(no_key(source, quote, open.children()));
+    }
     let start = source.offset(quote.place());
     let end = tokens.key_end(quote);
     let behind = if end.value() == b'"' {
         let behind = end.behind();
-        build.key(start, source.offset(behind)).map_err(|_| Fault::no_memory(start))?;
+        build.key(start, source.offset(behind)).map_err(|_| source.no_memory(start))?;
         behind
     } else {
-        let (string, behind) = escape::decode(source, start + 1, end, build.decoded())?;
-        build.escaped_key(string, start, behind).map_err(|_| Fault::no_memory(start))?;
-        source.place(behind)
+        let (string, behind) = unescape(tokens, build, quote, end)?;
+        build.escaped_key(string, start, source.offset(behind)).map_err(|_| source.no_memory(start))?;
+        behind
     };
     tokens.colon(behind)
 }
 
-/// Reads a string that is a value (section 7). Returns the first byte of the token after it.
+/// Reads a string that is a value (section 7). Returns the place after it.
 #[inline(always)]
-fn string<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, quote: Byte<'a>) -> Result<Byte<'a>, Fault> {
+fn string<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, quote: Byte<'a>) -> Result<Place<'a>, Stopped> {
     let source = tokens.source();
     let start = source.offset(quote.place());
     let end = tokens.string_end(quote);
     if end.value() == b'"' {
         let behind = end.behind();
-        build.string(start, source.offset(behind)).map_err(|_| Fault::no_memory(start))?;
-        return Ok(tokens.token(behind));
+        build.string(start, source.offset(behind)).map_err(|_| source.no_memory(start))?;
+        return Ok(behind);
     }
-    let (string, behind) = escape::decode(source, start + 1, end, build.decoded())?;
-    build.escaped_string(string, start, behind).map_err(|_| Fault::no_memory(start))?;
-    Ok(tokens.token(source.place(behind)))
+    let (string, behind) = unescape(tokens, build, quote, end)?;
+    build
+        .escaped_string(string, start, source.offset(behind))
+        .map_err(|_| source.no_memory(start))?;
+    Ok(behind)
 }
 
-/// Reads a number (section 6). Returns the first byte of the token after it.
+/// Decodes a string or a key with an escape, where `stop` is what [`Tokens::string_end`] has returned for it. Returns its number among the decoded strings, and the place after it.
 #[inline(always)]
-fn number<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, first: Byte<'a>) -> Result<Byte<'a>, Fault> {
+fn unescape<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, quote: Byte<'a>, stop: Byte<'a>) -> Result<(u32, Place<'a>), Stopped> {
+    let source = tokens.source();
+    let Some(decoded) = build.decoded() else {
+        return Ok((0, tokens.skip_escapes(stop)?));
+    };
+    let behind = tokens.unescape(quote, stop, decoded.text_mut())?;
+    match decoded.finish() {
+        Ok(string) => Ok((string, behind)),
+        Err(NoMemory) => Err(source.no_memory(source.offset(behind))),
+    }
+}
+
+/// Reads a number (section 6). Returns the place after it.
+#[inline(always)]
+fn number<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, first: Byte<'a>) -> Result<Place<'a>, Stopped> {
     let source = tokens.source();
     let start = source.offset(first.place());
     let behind = tokens.number_end(first)?;
-    build.number(start, source.offset(behind)).map_err(|_| Fault::no_memory(start))?;
-    Ok(tokens.token(behind))
+    build.number(start, source.offset(behind)).map_err(|_| source.no_memory(start))?;
+    Ok(behind)
 }
 
-/// Reads `null`, `true` or `false` (section 3). Returns the first byte of the token after it, or `None` if it's none of
-/// them.
+/// Reads `null`, `true` or `false` (section 3). Returns the place after it, or `None` if it's none of them.
 #[inline(always)]
-fn literal<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, first: Byte<'a>) -> Result<Option<Byte<'a>>, Fault> {
-    let Some((literal, length)) = token::literal(first) else {
+fn literal<'a, B: Build>(source: Source<'a>, build: &mut B, first: Byte<'a>) -> Result<Option<Place<'a>>, Stopped> {
+    let Some((literal, behind)) = token::literal(first) else {
         return Ok(None);
     };
-    let source = tokens.source();
-    let start = source.offset(first.place());
-    let end = start + length;
+    let (start, end) = (source.offset(first.place()), source.offset(behind));
     let added = match literal {
         Literal::Null => build.null(start, end),
         Literal::False => build.bool(false, start, end),
         Literal::True => build.bool(true, start, end),
     };
-    added.map_err(|_| Fault::no_memory(start))?;
-    Ok(Some(tokens.token(source.place(end))))
+    added.map_err(|_| source.no_memory(start))?;
+    Ok(Some(behind))
 }
 
 #[cfg(test)]

@@ -117,7 +117,7 @@ impl<B: Build, C: CountValues> Build for Limited<'_, B, C> {
     }
 
     #[inline]
-    fn decoded(&mut self) -> &mut Decoded {
+    fn decoded(&mut self) -> Option<&mut Decoded> {
         self.build.decoded()
     }
 }

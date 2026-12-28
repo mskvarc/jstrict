@@ -16,7 +16,6 @@ use crate::{
     number::Number,
     parse::{
         ParseError,
-        escape,
         fault::{Fault, FaultKind},
         reader::{
             state::{Next, State},
@@ -24,7 +23,7 @@ use crate::{
             text::ReaderText,
             token::Token,
         },
-        source::{Byte, Source},
+        source::Byte,
         token::{Behind, Literal, Tokens, literal, no_key, no_value},
     },
     scan::level::Level,
@@ -45,12 +44,19 @@ pub(in crate::parse::reader) enum Strings {
     Skip,
 }
 
-/// Goes on with the value of a `Result`, or stops the reader at its [`Fault`].
+/// Goes on with the value of a `Result`, or stops the reader at its [`Fault`]. With a source, the error of the `Result`
+/// says that the fault is noted there.
 macro_rules! or_stop {
     ($state:ident, $text:ident, $result:expr) => {
         match $result {
             Ok(value) => value,
             Err(fault) => return Some(Err($state.stop($text, Stop::Fault(fault)))),
+        }
+    };
+    ($state:ident, $text:ident, $source:ident, $result:expr) => {
+        match $result {
+            Ok(value) => value,
+            Err(stopped) => return Some(Err($state.stop($text, Stop::Fault($source.fault(stopped))))),
         }
     };
 }
@@ -62,14 +68,14 @@ impl<'a> State<'a> {
         let source = tokens.source();
         let place = source.place(self.last.end());
         let (first, behind) = match self.next {
-            Next::BehindMember => match or_stop!(self, text, tokens.behind_value(Container::Object, tokens.token(place))) {
+            Next::BehindMember => match or_stop!(self, text, source, tokens.behind_member(place)) {
                 Behind::Next(first) => return self.key(tokens, text, first, strings),
-                Behind::Closed(end) => return Some(Ok(closing(self.close(source.offset(end))))),
+                Behind::Closed(bracket) => return Some(Ok(closing(self.close(source.offset(bracket.behind()))))),
             },
-            Next::Value => (or_stop!(self, text, tokens.colon(place)), Next::BehindMember),
-            Next::BehindItem => match or_stop!(self, text, tokens.behind_value(Container::Array, tokens.token(place))) {
+            Next::Value => (or_stop!(self, text, source, tokens.colon(place)), Next::BehindMember),
+            Next::BehindItem => match or_stop!(self, text, source, tokens.behind_item(place)) {
                 Behind::Next(first) => (first, Next::BehindItem),
-                Behind::Closed(end) => return Some(Ok(closing(self.close(source.offset(end))))),
+                Behind::Closed(bracket) => return Some(Ok(closing(self.close(source.offset(bracket.behind()))))),
             },
             Next::FirstKey => {
                 let first = tokens.token(place);
@@ -87,7 +93,10 @@ impl<'a> State<'a> {
             }
             Next::Text => (tokens.token(place), Next::End),
             Next::End => {
-                or_stop!(self, text, tokens.end(tokens.token(place)).and_then(|()| text.end().map_or(Ok(()), Err)));
+                or_stop!(self, text, source, tokens.end(tokens.token(place)));
+                if let Some(fault) = text.end() {
+                    return Some(Err(self.stop(text, Stop::Fault(fault))));
+                }
                 self.next = Next::Nothing;
                 return None;
             }
@@ -101,13 +110,14 @@ impl<'a> State<'a> {
     fn key<'t, L: Level>(&mut self, tokens: Tokens<'t, L>, text: &ReaderText<'a>, first: Byte<'t>, strings: Strings) -> Step<'a> {
         let source = tokens.source();
         if first.value() != b'"' {
-            return Some(Err(self.stop(text, Stop::Fault(no_key(source, first, self.inner.children)))));
+            let stopped = no_key(source, first, self.inner.children);
+            return Some(Err(self.stop(text, Stop::Fault(source.fault(stopped)))));
         }
         let start = source.offset(first.place());
         // The keys of an object are looked at later on if it can't have a duplicate one.
         let strings = if self.names.is_some() { Strings::Keep } else { strings };
         let before = self.last;
-        let mut key = or_stop!(self, text, self.string(source, text.text(), first, tokens.key_end(first), strings));
+        let mut key = or_stop!(self, text, self.string(tokens, text.text(), first, tokens.key_end(first), strings));
         if let Some(names) = &mut self.names {
             key = match names.add(key, start) {
                 Ok(key) => key,
@@ -132,7 +142,7 @@ impl<'a> State<'a> {
         match first.value() {
             b'"' => {
                 or_stop!(self, text, self.count(start));
-                let string = or_stop!(self, text, self.string(source, text.text(), first, tokens.key_end(first), strings));
+                let string = or_stop!(self, text, self.string(tokens, text.text(), first, tokens.key_end(first), strings));
                 self.pass_value(start, behind);
                 Some(Ok(Token::String(string)))
             }
@@ -146,7 +156,7 @@ impl<'a> State<'a> {
             }
             b'-' | b'0'..=b'9' => {
                 or_stop!(self, text, self.count(start));
-                let end = source.offset(or_stop!(self, text, tokens.number_end(first)));
+                let end = source.offset(or_stop!(self, text, source, tokens.number_end(first)));
                 self.last = Span::new(start, end);
                 self.pass_value(start, behind);
                 Some(Ok(Token::Number(Number::from_text(text.text().get(start..end).unwrap_or_default()))))
@@ -155,11 +165,12 @@ impl<'a> State<'a> {
                 if matches!(byte, b'f' | b'n' | b't') {
                     or_stop!(self, text, self.count(start));
                 }
-                let Some((literal, length)) = literal(first) else {
+                let Some((literal, end)) = literal(first) else {
                     let (within, children) = self.innermost().map_or((None, 0), |open| (Some(open.container), open.children + 1));
-                    return Some(Err(self.stop(text, Stop::Fault(no_value(source, first, within, children)))));
+                    let stopped = no_value(source, first, within, children);
+                    return Some(Err(self.stop(text, Stop::Fault(source.fault(stopped)))));
                 };
-                self.last = Span::new(start, start + length);
+                self.last = Span::new(start, source.offset(end));
                 self.pass_value(start, behind);
                 Some(Ok(match literal {
                     Literal::Null => Token::Null,
@@ -173,24 +184,31 @@ impl<'a> State<'a> {
     /// Reads the string whose opening quotation mark is `quote`, up to `end`, which is the closing one or the first
     /// byte that isn't part of the text as it is.
     #[inline(always)]
-    fn string<'t>(&mut self, source: Source<'t>, text: &'a str, quote: Byte<'t>, end: Byte<'t>, strings: Strings) -> Result<Cow<'a, str>, Fault> {
+    fn string<'t, L: Level>(&mut self, tokens: Tokens<'t, L>, text: &'a str, quote: Byte<'t>, end: Byte<'t>, strings: Strings) -> Result<Cow<'a, str>, Fault> {
+        let source = tokens.source();
         let start = source.offset(quote.place());
         if end.value() != b'"' {
-            return self.decode(source, start, end, strings);
+            return self.decode(tokens, quote, end, strings);
         }
         let last = source.offset(end.place());
         self.last = Span::new(start, last + 1);
         Ok(Cow::Borrowed(text.get(start + 1..last).unwrap_or_default()))
     }
 
-    /// Reads the rest of the string at `start`, from `end` on, where the first escape is.
+    /// Reads the string whose opening quotation mark is `quote`, where the first escape is at `end`.
     #[inline(never)]
-    fn decode<'t>(&mut self, source: Source<'t>, start: usize, end: Byte<'t>, strings: Strings) -> Result<Cow<'a, str>, Fault> {
+    fn decode<'t, L: Level>(&mut self, tokens: Tokens<'t, L>, quote: Byte<'t>, end: Byte<'t>, strings: Strings) -> Result<Cow<'a, str>, Fault> {
+        let source = tokens.source();
+        let start = source.offset(quote.place());
         self.decoded.clear();
-        let (number, behind) = escape::decode(source, start + 1, end, &mut self.decoded)?;
+        let behind = match strings {
+            Strings::Keep => tokens.unescape(quote, end, &mut self.decoded),
+            Strings::Skip => tokens.skip_escapes(end),
+        };
+        let behind = source.offset(behind.map_err(|stopped| source.fault(stopped))?);
         let string = match strings {
             Strings::Keep => {
-                let copy = memory::copy(self.decoded.get(number).unwrap_or_default(), 0);
+                let copy = memory::copy(&self.decoded, 0);
                 Cow::Owned(copy.map_err(|NoMemory| Fault::new(FaultKind::NoMemory, start))?)
             }
             Strings::Skip => Cow::Borrowed(""),

@@ -95,7 +95,7 @@ impl Document {
 
     /// Parses a JSON text into a document that keeps the buffer you pass in.
     ///
-    /// The buffer can be a `Vec<u8>`, a `String` or anything else that converts into a `Vec<u8>`. If it has 16 bytes to
+    /// The buffer can be a `Vec<u8>`, a `String` or anything else that converts into a `Vec<u8>`. If it has 64 bytes to
     /// spare, it stays where it is without another allocation. Otherwise it may move. The document keeps the buffer's
     /// whole capacity, so a short text in a large buffer holds on to that much memory. [`parse`](Document::parse) makes
     /// a copy of the right size instead.
@@ -197,7 +197,7 @@ impl RawValue {
 
 /// Checks a JSON text and keeps it, without the whitespace around the value.
 ///
-/// The check doesn't copy the text, but its buffer grows by 16 bytes if it has none to spare. The box is exactly as
+/// The check doesn't copy the text, but its buffer grows by 64 bytes if it has none to spare. The box is exactly as
 /// large as the value.
 ///
 /// ```

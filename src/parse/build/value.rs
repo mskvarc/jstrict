@@ -108,8 +108,8 @@ impl Build for ValueOfText<'_> {
     }
 
     #[inline]
-    fn decoded(&mut self) -> &mut Decoded {
-        &mut self.decoded
+    fn decoded(&mut self) -> Option<&mut Decoded> {
+        Some(&mut self.decoded)
     }
 }
 

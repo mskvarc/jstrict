@@ -37,6 +37,7 @@ macro_rules! cfg_if {
     };
 }
 
+pub(crate) mod ascii;
 pub(crate) mod digits;
 pub(crate) mod level;
 mod skip;

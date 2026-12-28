@@ -11,16 +11,20 @@ use crate::scan::{
 };
 use core::arch::aarch64::{
     uint8x16_t,
+    vandq_u8,
     vceqq_u8,
     vcleq_u8,
     vdupq_n_u8,
     veorq_u8,
     vget_lane_u64,
+    vgetq_lane_u64,
     vld1q_u8,
     vmaxvq_u8,
     vorrq_u8,
+    vpaddq_u8,
     vreinterpret_u64_u8,
     vreinterpretq_u16_u8,
+    vreinterpretq_u64_u8,
     vshrn_n_u16,
 };
 
@@ -51,6 +55,17 @@ impl StringScan for Neon {
     fn stop_in_32(self, block: &[u8; 32]) -> Option<usize> {
         let ([low, high], []) = block.as_chunks::<16>() else { return Some(0) };
         stop_in_block(low).or_else(|| stop_in_block(high).map(|position| 16 + position))
+    }
+
+    #[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+    #[inline]
+    fn stop_in_64(self, block: &[u8; 64]) -> Option<usize> {
+        let ([blocks], []) = block.as_chunks::<16>().0.as_chunks::<4>() else {
+            return Some(0);
+        };
+        // SAFETY: `scan` declares this module only for targets that have NEON.
+        let marks = unsafe { marks_in_64(blocks) };
+        (marks != 0).then(|| marks.trailing_zeros() as usize)
     }
 }
 
@@ -93,6 +108,25 @@ pub(crate) fn stops_in_blocks(blocks: &[[u8; 16]; 4]) -> Option<[Stops<WIDTH>; 4
 #[target_feature(enable = "neon")]
 fn marks(block: &[u8; 16]) -> u64 {
     narrow(flags(block))
+}
+
+/// Marks each byte of the four blocks that can't be in a string as it is. Every byte has one bit, and the first byte has
+/// the lowest one.
+///
+/// Each flag keeps the bit of its own position among eight bytes. The sums of neighbours then gather eight of these bits
+/// into one byte, and no two of them are the same.
+#[expect(unsafe_code, reason = "the load of a vector takes a pointer")]
+#[inline]
+#[target_feature(enable = "neon")]
+fn marks_in_64(blocks: &[[u8; 16]; 4]) -> u64 {
+    const BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
+    // SAFETY: the array has the 16 bytes that are read, and the load doesn't need any alignment.
+    let bits = unsafe { vld1q_u8(BITS.as_ptr()) };
+    let [first, second, third, fourth] = blocks;
+    let low = vpaddq_u8(vandq_u8(flags(first), bits), vandq_u8(flags(second), bits));
+    let high = vpaddq_u8(vandq_u8(flags(third), bits), vandq_u8(flags(fourth), bits));
+    let all = vpaddq_u8(low, high);
+    vgetq_lane_u64::<0>(vreinterpretq_u64_u8(vpaddq_u8(all, all)))
 }
 
 /// Returns the marks of each of four blocks, or `None` if there are none in any of them.

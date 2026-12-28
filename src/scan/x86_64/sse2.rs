@@ -40,6 +40,21 @@ pub(crate) fn stop_in_32(block: &[u8; 32]) -> Option<usize> {
     (marks != 0).then(|| marks.trailing_zeros() as usize)
 }
 
+/// Like [`stop_in_block`], for 64 bytes, with a single test for all of them.
+#[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+#[inline]
+pub(crate) fn stop_in_64(block: &[u8; 64]) -> Option<usize> {
+    let ([blocks], []) = block.as_chunks::<16>().0.as_chunks::<4>() else {
+        return Some(0);
+    };
+    // SAFETY: `scan` declares this module only for targets that have SSE2.
+    if !unsafe { has_stop(blocks) } {
+        return None;
+    }
+    let ([low, high], []) = block.as_chunks::<32>() else { return Some(0) };
+    stop_in_32(low).or_else(|| stop_in_32(high).map(|position| 32 + position))
+}
+
 /// Returns the positions in `block` of all the bytes of which [`stop_in_block`] finds the first.
 #[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
 #[inline]

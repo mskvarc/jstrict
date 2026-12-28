@@ -6,7 +6,7 @@ use crate::{
         expected::Expected,
         fault::{Fault, FaultKind},
         padded::Padded,
-        source::{Byte, Source},
+        source::{Byte, Reading, Source},
     },
     scan::{
         at_every_level,
@@ -42,8 +42,8 @@ impl Task for Scans<'_> {
     fn at<L: Level>(self, level: L) {
         let Scans(text) = self;
         let padded = Padded::copy(text).unwrap();
-        let padded = padded.lend();
-        let source = Source::new(&padded);
+        let reading = Reading::new(padded.lend());
+        let source = Source::new(&reading);
         for start in 0..=text.len() {
             let place = source.place(start);
             assert_eq!(source.offset(place), start);
@@ -81,8 +81,8 @@ fn a_scan_stops_at_the_first_byte_that_ends_it() {
 #[test]
 fn no_step_goes_behind_the_end() {
     let padded = Padded::copy("[ ").unwrap();
-    let padded = padded.lend();
-    let source = Source::new(&padded);
+    let reading = Reading::new(padded.lend());
+    let source = Source::new(&reading);
     let bracket = source.start().token(baseline());
     assert_eq!(described(source, bracket), (0, b'['));
     let end = bracket.behind().token(baseline());
@@ -95,8 +95,8 @@ fn no_step_goes_behind_the_end() {
 #[test]
 fn the_end_of_a_text_differs_from_a_zero_byte_in_it() {
     let padded = Padded::copy("\0").unwrap();
-    let padded = padded.lend();
-    let source = Source::new(&padded);
+    let reading = Reading::new(padded.lend());
+    let source = Source::new(&reading);
     let unexpected = |offset| source.unexpected(Expected::End, source.place(offset));
     assert_eq!(unexpected(0), Fault::new(FaultKind::Character(Expected::End), 0));
     assert_eq!(unexpected(1), Fault::new(FaultKind::End(Expected::End), 1));

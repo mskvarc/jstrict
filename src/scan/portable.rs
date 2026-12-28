@@ -36,6 +36,12 @@ impl StringScan for Portable {
         let ([low, high], []) = block.as_chunks::<16>() else { return Some(0) };
         stop_in_block(low).or_else(|| stop_in_block(high).map(|position| 16 + position))
     }
+
+    #[inline]
+    fn stop_in_64(self, block: &[u8; 64]) -> Option<usize> {
+        let ([low, high], []) = block.as_chunks::<32>() else { return Some(0) };
+        self.stop_in_32(low).or_else(|| self.stop_in_32(high).map(|position| 32 + position))
+    }
 }
 
 /// Returns the position in `block` of the first byte that can't be in a string as it is, which [`stop`] finds in each

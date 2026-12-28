@@ -12,7 +12,6 @@ mod step;
 pub(super) use crate::parse::reader::state::step::{Step, Strings};
 
 use crate::{
-    document::Decoded,
     kind::Container,
     memory::{self, NoMemory},
     parse::{
@@ -29,7 +28,7 @@ use crate::{
     scan::at_best_level,
     span::Span,
 };
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 use core::mem;
 
 /// What comes next in the text.
@@ -89,7 +88,7 @@ pub(super) struct State<'a> {
     /// The keys of the open objects, if a duplicate one is an error.
     names: Option<Names<'a>>,
     /// The buffer that strings with an escape are decoded in.
-    decoded: Decoded,
+    decoded: String,
     /// What has stopped the reader.
     error: Option<ParseError>,
 }
@@ -112,7 +111,7 @@ impl<'a> State<'a> {
             outer: Vec::new(),
             next: Next::Text,
             names: (limits.duplicate_keys == DuplicateKeys::Reject).then(Names::default),
-            decoded: Decoded::default(),
+            decoded: String::new(),
             error: None,
         }
     }

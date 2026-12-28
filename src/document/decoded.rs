@@ -30,18 +30,10 @@ impl Decoded {
         self.text.get(start as usize..end as usize)
     }
 
-    /// Appends `run` to the string that's being written. Fails if the allocation does.
-    pub(crate) fn push_str(&mut self, run: &str) -> Result<(), NoMemory> {
-        memory::reserve(&mut self.text, run.len())?;
-        self.text.push_str(run);
-        Ok(())
-    }
-
-    /// Appends `character` to the string that's being written. Fails if the allocation does.
-    pub(crate) fn push(&mut self, character: char) -> Result<(), NoMemory> {
-        memory::reserve(&mut self.text, character.len_utf8())?;
-        self.text.push(character);
-        Ok(())
+    /// Returns the text that the string that's being written is appended to.
+    #[inline]
+    pub(crate) fn text_mut(&mut self) -> &mut String {
+        &mut self.text
     }
 
     /// Removes every string and keeps the capacity for the next ones.
@@ -68,12 +60,12 @@ mod tests {
         let mut decoded = Decoded::default();
         let strings = ["", "a\n", "", "\u{e9}", ""];
         for (number, string) in (0..).zip(strings) {
-            decoded.push_str(string).unwrap();
+            decoded.text_mut().push_str(string);
             assert_eq!(decoded.finish(), Ok(number));
         }
-        decoded.push('b').unwrap();
-        decoded.push('\u{1f600}').unwrap();
-        decoded.push_str("c").unwrap();
+        decoded.text_mut().push('b');
+        decoded.text_mut().push('\u{1f600}');
+        decoded.text_mut().push('c');
         assert_eq!(decoded.finish(), Ok(5));
         for (number, string) in (0..).zip(strings) {
             assert_eq!(decoded.get(number), Some(string));

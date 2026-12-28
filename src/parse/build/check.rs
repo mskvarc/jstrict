@@ -24,9 +24,6 @@ pub(in crate::parse) struct Check {
     innermost: u64,
     /// The kinds of all the others, in groups of [`LEVELS`].
     outer: Vec<u64>,
-    /// The buffer that a string with an escape is decoded into. It's cleared after every string, because nobody needs
-    /// the text.
-    decoded: Decoded,
 }
 
 impl Check {
@@ -76,7 +73,6 @@ impl Build for Check {
 
     #[inline]
     fn escaped_string(&mut self, _decoded: u32, _start: usize, _end: usize) -> Result<(), NoMemory> {
-        self.decoded.clear();
         Ok(())
     }
 
@@ -87,7 +83,6 @@ impl Build for Check {
 
     #[inline]
     fn escaped_key(&mut self, _decoded: u32, _start: usize, _end: usize) -> Result<(), NoMemory> {
-        self.decoded.clear();
         Ok(())
     }
 
@@ -107,8 +102,8 @@ impl Build for Check {
     }
 
     #[inline]
-    fn decoded(&mut self) -> &mut Decoded {
-        &mut self.decoded
+    fn decoded(&mut self) -> Option<&mut Decoded> {
+        None
     }
 }
 
