@@ -353,3 +353,30 @@ fn values_documents_and_references_compare_without_a_conversion() {
     let _: fn(&Value, &Document, ValueRef<'_>) -> [bool; 31] = compare;
     let _: fn(&Array, ArrayRef<'_>, &Object, ObjectRef<'_>) -> [bool; 4] = containers;
 }
+
+/// The types that came with 1.1.0 keep the promises of all the others.
+#[test]
+fn the_types_of_1_1_have_the_auto_traits_and_shorten() {
+    use jstrict::{
+        RawView,
+        Reader,
+        Redacted,
+        Token,
+        iter::{ObjectValuesMut, RawValueItems, RawValueMembers, ValueRefOneOrMany},
+    };
+    macro_rules! check {
+        ($($name:ident $function:ident)*) => {$(
+            is_shared_and_moved_freely::<$name<'_>>();
+            fn $function<'short, 'long: 'short>(long: $name<'long>) -> $name<'short> {
+                long
+            }
+            let _: fn($name<'static>) -> $name<'static> = $function;
+        )*};
+    }
+    check! {
+        Reader reader Token token RawView raw_view Redacted redacted RawValueItems raw_value_items RawValueMembers raw_value_members
+        ValueRefOneOrMany value_ref_one_or_many ObjectValuesMut object_values_mut
+    }
+    #[cfg(feature = "serde")]
+    is_shared_and_moved_freely::<(jstrict::Rounded<Value>, jstrict::Rounded<NumberBuf>, jstrict::Rounded<ValueRef<'_>>)>();
+}

@@ -3,4 +3,5 @@
 
 mod locations;
 mod lookups;
+mod pointers;
 mod reading;
