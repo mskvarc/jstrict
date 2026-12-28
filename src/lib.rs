@@ -172,6 +172,7 @@ mod memory;
 mod merge_patch;
 mod message;
 mod number;
+mod once;
 mod parse;
 mod pointer;
 mod raw_value;

@@ -1,6 +1,12 @@
 //! Lookups in objects with and without an index, against a look at every member.
 
-use crate::document::{Document, Node, NodeRef, ROOT, lookup::DOCUMENT_INDEXED_FROM};
+use crate::document::{
+    Document,
+    Node,
+    NodeRef,
+    ROOT,
+    lookup::{DOCUMENT_INDEXED_FROM, SCANS},
+};
 use alloc::{format, string::String, vec::Vec};
 use core::cell::Cell;
 
@@ -77,6 +83,36 @@ fn a_large_object_in_a_large_object_has_its_own_index() {
     }
 }
 
+/// Whether the only large object of `document` has an index.
+fn has_index(document: &Document) -> bool {
+    let [large] = &*document.large else {
+        panic!("{} large objects", document.large.len())
+    };
+    large.keys.get().is_some()
+}
+
+#[test]
+fn an_index_is_built_by_the_lookup_after_a_few_scans() {
+    let keys: Vec<String> = (0..DOCUMENT_INDEXED_FROM).map(|number| format!("k{}", number % 100)).collect();
+    let document = object(&keys);
+    let object = NodeRef::new(&document, ROOT);
+    let first = object.first("k7").unwrap();
+    let second = object.following(first).unwrap();
+    assert_eq!((first.position, second.position), (7, 107));
+    assert!(!has_index(&document));
+    assert_eq!(object.find("k7"), Some((first, second)));
+    assert!(has_index(&document));
+    assert_eq!(
+        (object.first("k7"), object.following(first), object.following(second)),
+        (Some(first), Some(second), None)
+    );
+
+    let copy = document.clone();
+    assert!(!has_index(&copy));
+    check(&copy, &keys);
+    assert!(has_index(&copy));
+}
+
 /// A lookup in a large object looks at the key that it finds and at no other one, but for keys with the same hash.
 #[test]
 fn a_lookup_in_a_large_object_does_not_scan_it() {
@@ -84,6 +120,10 @@ fn a_lookup_in_a_large_object_does_not_scan_it() {
     let keys: Vec<String> = (0..count).map(|number| format!("k{number}")).collect();
     let document = object(&keys);
     let object = NodeRef::new(&document, ROOT);
+    // The first lookups scan, and the one after them reads every key to build the index.
+    for _ in 0..=SCANS {
+        assert_eq!(object.find("absent"), None);
+    }
     let looked = Cell::new(0);
     let text = |key: Node| {
         looked.set(looked.get() + 1);

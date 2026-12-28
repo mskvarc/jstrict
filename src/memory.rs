@@ -42,6 +42,11 @@ impl<T> Block<T> {
         one.push(value);
         one.try_into().map(Block).map_err(|_| NoMemory)
     }
+
+    /// Returns the block itself, for a holder that keeps it behind a pointer.
+    pub(crate) fn into_box(self) -> Box<[T; 1]> {
+        self.0
+    }
 }
 
 impl<T> Deref for Block<T> {

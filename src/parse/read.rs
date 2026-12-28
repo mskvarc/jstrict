@@ -142,7 +142,7 @@ pub(super) fn read_nodes(bytes: &[u8], limits: Limits) -> Result<(Padded, Nodes)
 
 /// Creates the document of a text that has been read.
 fn document(text: Padded, (table, large): Nodes, limits: Limits) -> Result<Document, ParseError> {
-    match LargeObject::all(text.text(), &table, &large) {
+    match LargeObject::all(&large) {
         Ok(large) => Ok(Document::new(text.into_text(), table, large)),
         Err(NoMemory) => Err(no_memory_behind(text.text(), limits)),
     }

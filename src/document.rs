@@ -42,8 +42,8 @@ use alloc::{string::String, vec::Vec};
 ///
 /// If you parse with [`ParseOptions::max_depth`](crate::ParseOptions::max_depth) or
 /// [`max_values`](crate::ParseOptions::max_values), it can be less, because the list then starts with space for at most
-/// 4 KiB of text and doubles when it's full. An object with many members also has an index over its keys, which takes
-/// up to 33 bytes per key.
+/// 4 KiB of text and doubles when it's full. The third time you look for a key in an object with many members, the
+/// document builds an index over its keys and keeps it, which takes up to 33 bytes per key.
 ///
 /// If you keep many small documents, they take less memory as values, or as one document over an array of all of them.
 /// The README has numbers for a small text. Any release can change these numbers.
@@ -54,7 +54,7 @@ use alloc::{string::String, vec::Vec};
 /// returns the original text. `==` and `Hash` work as for [`Value`](crate::Value), so members with a duplicate key
 /// match one to one, which departs from the letter of RFC 6902 section 4.6.
 ///
-/// A document only counts lines when you ask for one, and it remembers the result. That's why clippy's
+/// A document only counts lines when you ask for one, and it remembers the result, as it does with an index. That's why clippy's
 /// `mutable_key_type` warns if you put a document or a [`ValueRef`](crate::ValueRef) in a set or use it as a map key.
 /// Both are safe there, because `==` and `Hash` depend only on the JSON. To turn the warning off, add this line to your
 /// `clippy.toml`:
@@ -85,7 +85,7 @@ pub struct Document {
 }
 
 impl Clone for Document {
-    /// The copy counts lines from scratch.
+    /// The copy counts lines and builds indexes from scratch.
     fn clone(&self) -> Self {
         Document {
             source: self.source.clone(),
