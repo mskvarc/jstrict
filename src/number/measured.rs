@@ -184,6 +184,28 @@ impl<'a> Measured<'a> {
     }
 }
 
+/// Returns the number `text` as a decimal if it fits into a word without its sign, with seven bytes at most, and has no
+/// exponent. Most measured values and prices are that short, and nothing here depends on how many digits there are.
+#[inline(always)]
+pub(super) fn decimal_in_a_word(text: &[u8]) -> Option<Decimal> {
+    let (sign, unsigned) = without_sign(text);
+    if unsigned.len() > 7 {
+        return None;
+    }
+    let word = short_word(unsigned);
+    if has_letter(word) {
+        return None;
+    }
+    // The digits end at the point, or at the first of the zero bytes behind an integer.
+    let head = Head::new(word);
+    let fraction = (unsigned.len() - head.whole()).saturating_sub(1);
+    Some(Decimal {
+        sign,
+        significand: eight_digits(head.digits(fraction)),
+        exponent: -i64::from(u8::try_from(fraction).ok()?),
+    })
+}
+
 /// What the spelling of a number shows about it at first sight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Spelling {

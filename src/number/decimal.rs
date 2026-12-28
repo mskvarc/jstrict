@@ -10,7 +10,7 @@
 
 use crate::number::{
     Number,
-    measured::Measured,
+    measured::{Measured, ShortInteger, Spelling},
     nearest::{Binary, nearest},
     normal::Sign,
 };
@@ -48,6 +48,23 @@ impl Decimal {
     #[inline(always)]
     pub(super) fn of_short(number: &Number) -> Option<Decimal> {
         Measured::of(number.as_str().as_bytes())?.decimal()
+    }
+
+    /// Returns `number` if it's an integer of up to 19 digits, written with nothing else but a sign. Returns `None` for a
+    /// zero, whose sign gets lost here.
+    #[inline]
+    pub(super) fn of_integer(number: &Number) -> Option<Decimal> {
+        let (sign, significand) = match Spelling::of(number) {
+            Spelling::Integer(ShortInteger::Unsigned(integer)) => (Sign::Plus, integer),
+            Spelling::Integer(ShortInteger::Negative(integer)) => (Sign::Minus, integer.unsigned_abs()),
+            Spelling::Fraction | Spelling::Other => return None,
+        };
+        let decimal = Decimal {
+            sign,
+            significand,
+            exponent: 0,
+        };
+        Some(decimal).filter(|decimal| decimal.significand != 0)
     }
 
     /// Returns `number` with only its first 19 significant digits, and whether there are others that aren't zero. Returns
@@ -171,6 +188,20 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn an_integer_is_a_decimal_without_a_power() {
+        for length in 1..=20 {
+            for sign in ["", "-"] {
+                let text = format!("{sign}{}", some_digits(length));
+                let fits = length <= 18 || length == 19 && text.parse::<i64>().is_ok() || length == 19 && sign.is_empty();
+                assert_eq!(Decimal::of_integer(Number::from_text(&text)), both(&text).1.filter(|_| fits), "{text}");
+            }
+        }
+        for text in ["0", "-0", "1.5", "100000000.0", "1e9", "123456789012345678901234567890"] {
+            assert_eq!(Decimal::of_integer(Number::from_text(text)), None, "{text}");
         }
     }
 

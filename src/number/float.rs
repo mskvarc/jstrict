@@ -9,7 +9,7 @@ use crate::number::{
     NumberBuf,
     decimal::{Decimal, Digits},
     float_text,
-    measured::Measured,
+    measured::{Measured, decimal_in_a_word},
     nearest::Binary,
     normal::{Normal, Sign, is_same_value},
 };
@@ -167,8 +167,12 @@ impl Nearest for f32 {
 /// The float nearest to `number`, which is infinite if the number is past the range of the type.
 #[inline]
 fn nearest<F: Binary + FromStr + PartialEq>(number: &Number) -> Option<F> {
-    if number.as_str().len() >= LONG {
+    let text = number.as_str().as_bytes();
+    if text.len() >= LONG {
         return nearest_to_long(number);
+    }
+    if let Some(decimal) = decimal_in_a_word(text) {
+        return Some(decimal.nearest());
     }
     match Decimal::of_short(number) {
         Some(decimal) => Some(decimal.nearest()),
@@ -187,10 +191,13 @@ fn nearest_to_long<F: Binary + FromStr + PartialEq>(number: &Number) -> Option<F
 
 /// The float nearest to a `number` of any length.
 ///
-/// The number is between two decimals of 19 digits. If both have the same nearest float, that's the one. The standard
-/// library decides the rest.
+/// Most of those that no shorter way takes are integers, such as a time in milliseconds. Any other number is between two
+/// decimals of 19 digits. If both have the same nearest float, that's the one. The standard library decides the rest.
 #[inline(never)]
 fn nearest_to_any<F: Binary + FromStr + PartialEq>(number: &Number) -> Option<F> {
+    if let Some(decimal) = Decimal::of_integer(number) {
+        return Some(decimal.nearest());
+    }
     if let Some((decimal, digits)) = Decimal::of_any(number) {
         let float: F = decimal.nearest();
         if digits == Digits::All || float == decimal.next().nearest() {
