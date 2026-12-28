@@ -368,3 +368,11 @@ fn a_text_past_the_longest_is_read_up_to_there() {
         }
     }
 }
+
+#[test]
+fn debug_shows_where_the_reader_is() {
+    let mut reader = Reader::new(r#"[1,{"a":2}]"#);
+    assert_eq!(format!("{reader:?}"), r#"Reader { span: 0..0, path: "", .. }"#);
+    assert!(reader.by_ref().take(4).all(|token| token.is_ok()));
+    assert_eq!(format!("{reader:?}"), r#"Reader { span: 4..7, path: "/1/a", .. }"#);
+}

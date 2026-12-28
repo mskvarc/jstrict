@@ -43,6 +43,9 @@ src/parse/duplicates.rs: replace < with == in in_object
 src/parse/read.rs: replace + with * in check_value
 src/parse/read.rs: replace + with - in check_value
 src/parse/read.rs: replace match guard fault.is_end() with true in read_value
+src/parse/reader/names.rs: replace mark -> u64 with 1
+src/parse/reader/pass.rs: replace <impl Task for Pass<'_>>::at -> Option<Passed> with None
+src/parse/reader/state.rs: replace State<'a>::pass -> bool with false
 src/serde/text/room.rs: replace < with <= in Room<'o>::hand_over_if_full
 src/serde/text/room/strings.rs: replace + with * in Room<'_>::key
 src/serde/text/room/strings.rs: replace + with * in Room<'_>::string_of_any_length

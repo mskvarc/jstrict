@@ -85,3 +85,18 @@ impl<'a> Iterator for ValueRefOneOrMany<'a> {
 impl ExactSizeIterator for ValueRefOneOrMany<'_> {}
 
 impl FusedIterator for ValueRefOneOrMany<'_> {}
+
+#[cfg(test)]
+mod tests {
+    use crate::document::Document;
+    use alloc::format;
+
+    #[test]
+    fn debug_shows_the_values_that_are_left() {
+        let document = Document::parse(r#"{"many":[1,"a",[]],"one":{"b":2}}"#).unwrap();
+        let mut many = document.get_required("many").unwrap().one_or_many();
+        assert!(many.next().is_some());
+        assert_eq!(format!("{many:?}"), r#"["a", []]"#);
+        assert_eq!(format!("{:?}", document.get_required("one").unwrap().one_or_many()), r#"[{"b":2}]"#);
+    }
+}

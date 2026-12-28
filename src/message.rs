@@ -86,8 +86,8 @@ pub(crate) fn write_debug(f: &mut fmt::Formatter<'_>, kind: impl fmt::Debug, err
 
 #[cfg(test)]
 mod tests {
-    use crate::message::{LoneNumber, ShownKey, ShownNumber, start_of};
-    use alloc::string::ToString;
+    use crate::message::{LoneNumber, ShownKey, ShownNumber, ShownText, start_of};
+    use alloc::{format, string::ToString};
 
     #[test]
     fn a_text_is_cut_behind_a_hundred_characters() {
@@ -113,5 +113,12 @@ mod tests {
         let shown = ShownNumber(&number).to_string();
         assert_eq!(shown, ["of 5000 characters that starts with ", &"7".repeat(100)].concat());
         assert_eq!(LoneNumber(&number).to_string(), ["the number ", &shown].concat());
+    }
+
+    #[test]
+    fn a_text_of_the_caller_is_shown_whole_or_by_its_start() {
+        assert_eq!(ShownText("a\tb").to_string(), r#""a\tb""#);
+        let start = format!("a text of 101 bytes, which starts with {:?}", "a".repeat(100));
+        assert_eq!(ShownText(&"a".repeat(101)).to_string(), start);
     }
 }

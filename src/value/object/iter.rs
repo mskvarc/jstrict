@@ -380,7 +380,7 @@ impl<'a> IntoIterator for &'a mut Object {
 #[cfg(test)]
 mod tests {
     use crate::value::{Object, Value};
-    use alloc::{string::String, vec::Vec};
+    use alloc::{format, string::String, vec::Vec};
 
     /// Three members, two of which share a key.
     fn object() -> Object {
@@ -424,5 +424,13 @@ mod tests {
         assert_eq!(members.len(), 3);
         assert!(members.next_back().is_some_and(|(key, value)| key == "a" && value.as_str() == Some("3")));
         assert_eq!(members.map(|(key, _)| String::from(key)).collect::<Vec<_>>(), ["a", "b"]);
+    }
+
+    #[test]
+    fn debug_shows_the_values_that_are_left() {
+        let mut object = object();
+        let mut values = object.values_mut();
+        assert!(values.next().is_some_and(|value| value.as_str() == Some("1")));
+        assert_eq!(format!("{values:?}"), r#"["2", "3"]"#);
     }
 }

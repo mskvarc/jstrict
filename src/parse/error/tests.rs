@@ -271,3 +271,23 @@ fn an_error_can_be_compared_and_copied() {
     assert_ne!(first, error(b" [1,]"));
     assert_eq!(first.location(), Location::new("[1,]", first.location().span()));
 }
+
+#[test]
+fn a_redacted_message_says_what_is_wrong_in_words_of_its_own() {
+    let strict = ParseOptions::new().reject_duplicate_keys().max_depth(1).max_values(3);
+    for (text, message) in [
+        (&b"[1,x]"[..], "expected a value after ',', found another character at line 1, column 4"),
+        (b"[\"\t\"]", "found a control character in a string at line 1, column 3"),
+        (b"[\"\xff\"]", "expected UTF-8, found other bytes at line 1, column 3"),
+        (b"[\"\\x\"]", "an escape that JSON does not have at line 1, column 3"),
+        (b"[\"\\ud800\"]", "an escape for half of a surrogate pair at line 1, column 3"),
+        (br#"{"a":1,"a":2}"#, "duplicate key at line 1, column 8, first at line 1, column 2"),
+    ] {
+        assert_eq!(strict.parse_document(text).unwrap_err().redacted().to_string(), message);
+    }
+    // What says nothing of the text stays as it is.
+    for text in ["[1", "[[1]]", "[1,2,3]"] {
+        let error = strict.parse_document(text).unwrap_err();
+        assert_eq!(error.redacted().to_string(), error.to_string());
+    }
+}

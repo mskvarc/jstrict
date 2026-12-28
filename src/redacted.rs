@@ -154,3 +154,16 @@ redacted! {
     /// ```
     Error is Any;
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::document::Document;
+    use alloc::format;
+
+    #[test]
+    fn debug_shows_the_message() {
+        let error = Document::parse("[1,x]").unwrap_err();
+        let expected = r#"Redacted("expected a value after ',', found another character at line 1, column 4")"#;
+        assert_eq!(format!("{:?}", error.redacted()), expected);
+    }
+}
