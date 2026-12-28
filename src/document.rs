@@ -36,9 +36,11 @@ use alloc::{string::String, vec::Vec};
 /// # Memory
 ///
 /// Besides the text, a document keeps 16 bytes for each value and each key. That list starts with space for one entry
-/// per seven bytes of text plus eight more, and unused space stays allocated until you drop the document. Counting
-/// lines takes another 8 bytes per KiB of text. In total, a document needs at least about 3.3 times the memory of its
-/// text, plus 300 bytes.
+/// per seven bytes of text plus eight more, for at most 64 KiB of the text. If a longer text needs more, it gets space
+/// for as many entries as it will have if it goes on in the same way, plus an eighth. Unused space stays allocated until
+/// you drop the document. Counting lines takes another 8 bytes per KiB of text. So a document of up to 64 KiB needs at
+/// least about 3.3 times the memory of its text, plus 300 bytes. A longer one needs between 1.2 and 5 times as much as
+/// its text, and the most if it has many short values.
 ///
 /// If you parse with [`ParseOptions::max_depth`](crate::ParseOptions::max_depth) or
 /// [`max_values`](crate::ParseOptions::max_values), it can be less, because the list then starts with space for at most

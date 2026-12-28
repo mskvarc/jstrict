@@ -307,11 +307,13 @@ fn nodes(text: &Padded, limits: Limits) -> Result<Nodes, ParseError> {
 fn error_of(fault: Fault, table: TableBuilder, source: &str, limits: Limits) -> ParseError {
     let innermost = if fault.is_end() { table.innermost() } else { None };
     // Everything in the table comes before the fault, so a duplicate key there comes first. If there's no memory to
-    // look for one, the fault is what is known to be wrong.
-    if limits.need_nodes()
-        && let Ok(Some(error)) = duplicate(source, &table.cut_off())
-    {
-        return error;
+    // look for one, nobody knows whether the fault is the first error.
+    if limits.need_nodes() {
+        match duplicate(source, &table.cut_off()) {
+            Ok(None) => {}
+            Ok(Some(error)) => return error,
+            Err(NoMemory) => return no_memory_behind(source, limits),
+        }
     }
     let error = ParseError::of_fault(fault, source.as_bytes(), limits);
     match innermost {

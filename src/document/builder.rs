@@ -3,6 +3,9 @@
 //! [`TableBuilder`] has no stack, so no text is too deep for it. While a container is open, its node holds the number
 //! of the container around it and the children it has so far, in the fields for what is only known at its end.
 
+#[cfg(test)]
+mod tests;
+
 use crate::{
     document::{
         decoded::Decoded,
@@ -19,6 +22,10 @@ use core::mem;
 /// The number of text bytes per node in the initial capacity. If a text has more nodes than that, the list grows.
 const BYTES_PER_NODE: usize = 7;
 
+/// The part of a long text, in bytes, whose nodes get space up front. How many nodes it has then tells how much space the
+/// rest needs, so only this first list is copied when it has to grow.
+const SAMPLE: usize = 1 << 16;
+
 /// A table that's still being written.
 pub(crate) struct TableBuilder {
     /// The nodes so far.
@@ -27,6 +34,10 @@ pub(crate) struct TableBuilder {
     decoded: Decoded,
     /// The nodes of the objects so far that have at least [`DOCUMENT_INDEXED_FROM`] members.
     large: Vec<u32>,
+    /// The length of the text, or of the part that the list gets space for at once.
+    length: usize,
+    /// How many nodes there were when the list grew last, and how much of the text had been read.
+    grown: (usize, usize),
 }
 
 impl TableBuilder {
@@ -36,7 +47,9 @@ impl TableBuilder {
     /// case the list grows from its first node on.
     pub(crate) fn new(length: usize) -> TableBuilder {
         TableBuilder {
-            nodes: memory::list(length / BYTES_PER_NODE + 8).unwrap_or_default(),
+            nodes: memory::list(length.min(SAMPLE) / BYTES_PER_NODE + 8).unwrap_or_default(),
+            length,
+            grown: (0, 0),
             decoded: Decoded::default(),
             large: Vec::new(),
         }
@@ -45,7 +58,32 @@ impl TableBuilder {
     /// Adds a node. `link` is the number of its decoded string, or 0.
     #[inline]
     pub(crate) fn add(&mut self, kind: NodeKind, link: u32, start: usize, end: usize) -> Result<(), NoMemory> {
-        memory::push(&mut self.nodes, Node::new(kind, link, start, end))
+        if self.nodes.len() == self.nodes.capacity() {
+            self.make_room(start)?;
+        }
+        self.nodes.push(Node::new(kind, link, start, end));
+        Ok(())
+    }
+
+    /// Makes space for the nodes of the rest of the text, of which `read` bytes have been read.
+    ///
+    /// It assumes that the rest has as many nodes for each byte as the part since the list grew last, plus an eighth. If
+    /// that's too little, this happens again. Each time the list grows by an eighth at least, so all the copies together
+    /// take linear time.
+    #[cold]
+    #[inline(never)]
+    fn make_room(&mut self, read: usize) -> Result<(), NoMemory> {
+        let nodes = self.nodes.len();
+        let (nodes_before, read_before) = mem::replace(&mut self.grown, (nodes, read));
+        let (new, passed) = (nodes - nodes_before, read.saturating_sub(read_before).max(1));
+        let rest = self.length.saturating_sub(read);
+        let expected = (new as u64).saturating_mul(rest as u64) / passed as u64;
+        let expected = usize::try_from(expected.saturating_add(expected / 8)).unwrap_or(usize::MAX);
+        let least = nodes / 8 + 8;
+        // Behind the length that it was given, the list knows nothing about the rest and doubles.
+        let more = if rest == 0 { nodes } else { expected.min(rest) };
+        self.nodes.try_reserve_exact(more.max(least)).or_else(|_| self.nodes.try_reserve_exact(least))?;
+        Ok(())
     }
 
     /// Adds a container whose bracket is at `start`, and returns the number of its node. `around` is the number of the

@@ -53,10 +53,11 @@ fn a_document_holds_less_than_20_bytes_for_each_byte_of_its_text() {
 #[test]
 fn a_text_whose_values_find_no_memory_is_too_large() {
     let too_large = |offset| Err((ParseErrorKind::InputTooLarge, offset));
-    // The list grows to 64 nodes of 16 bytes and can have no 128. An eighth more and one is 73, then 83, 94 and 106, and
-    // 120 are too many. The first node is that of the array, so there is none for the 106th number, at 1 + 2 * 105.
+    // A node has 16 bytes, so there can be no more than 106. That's too few for what the list expects of the text, and it
+    // grows by an eighth and eight each time, to 8, 17, 27, 38, 50, 64, 80 and 98 nodes, and 118 are too many. The first
+    // node is that of the array, so there is none for the 98th number, at 1 + 2 * 97.
     let numbers = format!("[{}0]", "0,".repeat(800));
-    assert_eq!(parse_with_blocks_of(1_700, &numbers), too_large(211));
+    assert_eq!(parse_with_blocks_of(1_700, &numbers), too_large(195));
     assert_eq!(parse_with_blocks_of(16 * 1_700, &numbers), Ok(()));
     // There is no memory for the text.
     assert_eq!(parse_with_blocks_of(1_600, &numbers), too_large(0));
