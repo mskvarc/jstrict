@@ -1,7 +1,8 @@
 //! A value taken apart into an enum to match on.
 
 use crate::{
-    document::NodeKind,
+    document::{NodeGroup, NodeRef},
+    kind::Container,
     number::Number,
     value::Value,
     value_ref::{ArrayRef, ObjectRef, Target, ValueRef},
@@ -75,19 +76,24 @@ impl<'a> ValueRef<'a> {
             },
             Target::Array(array) => View::Array(ArrayRef::from(array)),
             Target::Object(object) => View::Object(ObjectRef::from(object)),
-            Target::Node(node) => {
-                let found = node.node();
-                let text = || node.document().text(found);
-                match found.kind() {
-                    NodeKind::Null => View::Null,
-                    NodeKind::False => View::Bool(false),
-                    NodeKind::True => View::Bool(true),
-                    NodeKind::Number => View::Number(Number::from_text(text())),
-                    NodeKind::String | NodeKind::EscapedString | NodeKind::Key | NodeKind::EscapedKey => View::String(text()),
-                    NodeKind::Array => View::Array(ArrayRef::of_node(node)),
-                    NodeKind::Object => View::Object(ObjectRef::of_node(node)),
-                }
-            }
+            Target::Node(node) => View::of_node(node),
+        }
+    }
+}
+
+impl<'a> View<'a> {
+    /// Takes the value of a node apart.
+    #[expect(clippy::inline_always, reason = "this is a part of `ValueRef::view`")]
+    #[inline(always)]
+    fn of_node(node: NodeRef<'a>) -> View<'a> {
+        let (document, found) = (node.document(), node.node());
+        match found.group() {
+            NodeGroup::Text => View::String(document.string(found)),
+            NodeGroup::Container(Container::Object) => View::Object(ObjectRef::of_node(node)),
+            NodeGroup::Container(Container::Array) => View::Array(ArrayRef::of_node(node)),
+            NodeGroup::Number => View::Number(Number::from_text(document.text(found))),
+            NodeGroup::Bool(bool) => View::Bool(bool),
+            NodeGroup::Null => View::Null,
         }
     }
 }

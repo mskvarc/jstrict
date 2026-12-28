@@ -8,6 +8,10 @@
 //! A node has no text. It says where its text is in the source or, for a string with escapes, which of the decoded
 //! strings it is.
 
+mod group;
+
+pub(crate) use crate::document::table::group::NodeGroup;
+
 use crate::{
     document::{children::Children, decoded::Decoded, part::part},
     kind::{Container, Kind},
@@ -359,6 +363,22 @@ impl Table {
             NodeKind::EscapedString | NodeKind::EscapedKey => Some(self.decoded(node.link)),
             NodeKind::Null | NodeKind::False | NodeKind::True | NodeKind::Array | NodeKind::Object => None,
         }
+    }
+
+    /// Returns the text of a string or a key, or an empty text for any other node. `source` is the text that was parsed.
+    #[expect(unsafe_code, reason = "the ranges of these nodes are parts of the source")]
+    #[inline]
+    pub(crate) fn string<'a>(&'a self, source: &'a str, node: Node) -> &'a str {
+        debug_assert!(node.is_text(), "{node:?} is no string and no key");
+        if !node.is_text() {
+            return "";
+        }
+        if node.is_odd() {
+            return self.decoded(node.link);
+        }
+        // SAFETY: whoever has a table has it together with the text that it was built from, and the parser writes the node
+        // of a string or a key when it has read the whole of it.
+        unsafe { part(source, unquoted(node.start as usize, node.end as usize)) }
     }
 
     /// Returns one of the decoded strings, by its number.

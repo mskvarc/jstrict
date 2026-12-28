@@ -36,9 +36,11 @@ impl<'a> Numbered<'a> {
     /// Returns the direct children of this node.
     #[inline]
     fn children(self) -> Nodes<'a> {
+        let (next, end) = Children::of(self.node, self.number).ends();
         Nodes {
             document: self.document,
-            left: Children::of(self.node, self.number),
+            next,
+            end,
         }
     }
 
@@ -88,12 +90,14 @@ impl<'a> Representation<'a> for Numbered<'a> {
     }
 }
 
-/// The remaining nodes of a container.
+/// The remaining nodes of a container, in few bytes, because the writer has a list of these.
 pub(super) struct Nodes<'a> {
     /// The document.
     document: &'a Document,
-    /// The nodes that are left.
-    left: Children,
+    /// The number of the next one.
+    next: u32,
+    /// The number of the node after the container.
+    end: u32,
 }
 
 impl<'a> Iterator for Nodes<'a> {
@@ -101,7 +105,9 @@ impl<'a> Iterator for Nodes<'a> {
 
     #[inline]
     fn next(&mut self) -> Option<Numbered<'a>> {
-        let (number, node) = self.left.next_child(self.document.table())?;
+        let mut left = Children::between(self.next, self.end);
+        let (number, node) = left.next_child(self.document.table())?;
+        (self.next, _) = left.ends();
         Some(Numbered {
             document: self.document,
             number,

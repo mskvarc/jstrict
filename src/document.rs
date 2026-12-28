@@ -23,7 +23,7 @@ pub(crate) use crate::document::{
     decoded::Decoded,
     lookup::{Found, LargeObject},
     node_ref::NodeRef,
-    table::{NONE, Node, NodeKind, ROOT, Table, unquoted},
+    table::{NONE, Node, NodeGroup, NodeKind, ROOT, Table, unquoted},
     walk::NodeWalk,
 };
 
@@ -144,6 +144,12 @@ impl Document {
         let text = self.table.text(&self.source, node);
         debug_assert!(text.is_some(), "{node:?} has no text");
         text.unwrap_or_default()
+    }
+
+    /// The text of `node`, which has to be a string or a key of this document, without quotation marks and escapes.
+    #[inline]
+    pub(crate) fn string(&self, node: Node) -> &str {
+        self.table.string(&self.source, node)
     }
 
     /// The line and column of `span`, which has to start between two characters.

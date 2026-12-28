@@ -2,8 +2,9 @@
 
 use crate::{
     document::{
+        Document,
         builder::TableBuilder,
-        table::{MANY, NONE, Node, NodeKind, ROOT, Table},
+        table::{MANY, NONE, Node, NodeGroup, NodeKind, ROOT, Table},
     },
     kind::Container,
 };
@@ -26,6 +27,38 @@ fn table() -> Table {
     assert_eq!(builder.close_container(object, 2, 24), Ok(None));
     assert_eq!(builder.close_container(NONE, 0, 24), Ok(None));
     builder.finish().0
+}
+
+/// The group comes from single bits, so the numbers of the kinds have to be the right ones.
+#[test]
+fn a_node_has_the_group_of_its_kind_whatever_its_number_of_children() {
+    for (kind, group) in [
+        (NodeKind::Null, NodeGroup::Null),
+        (NodeKind::False, NodeGroup::Bool(false)),
+        (NodeKind::True, NodeGroup::Bool(true)),
+        (NodeKind::Number, NodeGroup::Number),
+        (NodeKind::String, NodeGroup::Text),
+        (NodeKind::EscapedString, NodeGroup::Text),
+        (NodeKind::Key, NodeGroup::Text),
+        (NodeKind::EscapedKey, NodeGroup::Text),
+        (NodeKind::Array, NodeGroup::Container(Container::Array)),
+        (NodeKind::Object, NodeGroup::Container(Container::Object)),
+    ] {
+        let mut node = Node::new(kind, 0, 3, 5);
+        assert_eq!((node.group(), node.is_text()), (group, group == NodeGroup::Text), "{kind:?}");
+        if node.is_container() {
+            node.set_children(u32::MAX);
+            assert_eq!(node.group(), group, "{kind:?}");
+        }
+    }
+}
+
+/// The text of a string and of a key comes without quotation marks, and with its escapes decoded.
+#[test]
+fn a_string_and_a_key_have_a_text() {
+    let document = Document::parse(r#"{"a":"b","\u0063":"\n","":""}"#).unwrap();
+    let texts = document.table().subtree(ROOT).filter(|(_, node)| node.is_text());
+    assert_eq!(texts.map(|(_, node)| document.string(node)).collect::<Vec<_>>(), ["a", "b", "c", "\n", "", ""]);
 }
 
 /// On a target with 32 bits this happens for a text of a gigabyte that is one string.

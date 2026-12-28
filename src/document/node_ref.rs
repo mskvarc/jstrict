@@ -71,7 +71,7 @@ impl<'a> NodeRef<'a> {
     /// Returns the text of a key, without its quotation marks and with its escapes decoded. `self` has to be a key.
     #[inline]
     pub(crate) fn key_text(self) -> &'a str {
-        self.document.table.key(&self.document.source, self.node())
+        self.document.string(self.node())
     }
 
     /// Returns the bytes that it takes up in the source.

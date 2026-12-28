@@ -63,21 +63,28 @@ impl Part for Member {
 pub(crate) struct Count {
     /// The number.
     count: u32,
-    /// A byte that is always zero. The other values of it tell the kinds of a [`Value`] apart, so that one has no
+    /// A byte that is always the same. The other values of it tell the kinds of a [`Value`] apart, so that one has no
     /// size beside its object.
-    zero: Zero,
+    place: Place,
 }
 
-/// The number zero.
+/// The place of the object among the variants of a [`Value`], counted from 0.
+///
+/// The compiler takes the numbers in front of this one for the other variants, in their order. Then the byte is the
+/// place of the variant itself, and a `match` on a value compares it as it is. With any other number here, each `match`
+/// has to work the place out first.
 #[derive(Clone, Copy)]
 #[repr(u8)]
-enum Zero {
+enum Place {
     /// The only value.
-    Zero = 0,
+    Object = 5,
 }
 
 impl Length for Count {
-    const ZERO: Count = Count { count: 0, zero: Zero::Zero };
+    const ZERO: Count = Count {
+        count: 0,
+        place: Place::Object,
+    };
     #[inline]
     fn get(self) -> usize {
         self.count as usize
@@ -91,7 +98,7 @@ impl Length for Count {
         assert!(number.is_ok(), "an object holds at most {max} members", max = u32::MAX);
         Count {
             count: number.unwrap_or(0),
-            zero: Zero::Zero,
+            place: Place::Object,
         }
     }
 }
