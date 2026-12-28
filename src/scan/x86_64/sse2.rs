@@ -4,7 +4,7 @@
 //! finds both. SSE2 only compares bytes as signed numbers, but it does have the minimum of unsigned ones. A byte is at
 //! most 0x20 if its minimum with 0x20 is the byte itself.
 
-use crate::scan::stops::Stops;
+use crate::scan::{stops::Stops, structure::Marks};
 use core::{
     arch::x86_64::{__m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_min_epu8, _mm_movemask_epi8, _mm_or_si128, _mm_set1_epi8, _mm_xor_si128},
     ptr,
@@ -44,11 +44,8 @@ pub(crate) fn stop_in_32(block: &[u8; 32]) -> Option<usize> {
 #[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
 #[inline]
 pub(crate) fn stop_in_64(block: &[u8; 64]) -> Option<usize> {
-    let ([blocks], []) = block.as_chunks::<16>().0.as_chunks::<4>() else {
-        return Some(0);
-    };
     // SAFETY: `scan` declares this module only for targets that have SSE2.
-    if !unsafe { has_stop(blocks) } {
+    if !unsafe { has_stop(in_four(block)) } {
         return None;
     }
     let ([low, high], []) = block.as_chunks::<32>() else { return Some(0) };
@@ -97,6 +94,38 @@ fn has_stop(blocks: &[[u8; 16]; 4]) -> bool {
     let [first, second, third, fourth] = bytes.map(|bytes| _mm_cmpeq_epi8(bytes, _mm_set1_epi8(b'\\'.cast_signed())));
     let solidus = _mm_or_si128(_mm_or_si128(first, second), _mm_or_si128(third, fourth));
     _mm_movemask_epi8(_mm_or_si128(at_most_the_quote(least), solidus)) != 0
+}
+
+/// Marks the bytes of the four blocks that [`Marks`] names.
+#[inline]
+#[target_feature(enable = "sse2")]
+pub(crate) fn structure(blocks: &[[u8; 16]; 4]) -> Marks {
+    let bytes = blocks.each_ref().map(|block| load(block));
+    // This turns `[` into `{` and `]` into `}`, and no other byte into one of the two.
+    let brackets = bytes.map(|bytes| _mm_or_si128(bytes, _mm_set1_epi8(0x20)));
+    Marks {
+        quotes: equal(bytes, b'"'),
+        backslashes: equal(bytes, b'\\'),
+        opening: equal(brackets, b'{'),
+        closing: equal(brackets, b'}'),
+    }
+}
+
+/// Marks each byte of the four blocks that is `byte`. Every byte has one bit, and the first byte has the lowest one.
+#[inline]
+#[target_feature(enable = "sse2")]
+fn equal(blocks: [__m128i; 4], byte: u8) -> u64 {
+    let marks = blocks.map(|block| _mm_movemask_epi8(_mm_cmpeq_epi8(block, _mm_set1_epi8(byte.cast_signed()))).cast_unsigned());
+    let [first, second, third, fourth] = marks.map(u64::from);
+    first | second << 16 | third << 32 | fourth << 48
+}
+
+/// Splits 64 bytes into four blocks.
+#[inline]
+pub(crate) fn in_four(block: &[u8; 64]) -> &[[u8; 16]; 4] {
+    const NOTHING: &[[u8; 16]; 4] = &[[0; 16]; 4];
+    let (blocks, _) = block.as_chunks::<16>();
+    blocks.first_chunk().unwrap_or(NOTHING)
 }
 
 /// Loads the bytes of a block.

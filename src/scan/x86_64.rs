@@ -11,6 +11,7 @@ pub(super) mod sse2;
 use crate::scan::{
     level::{Level, Task},
     strings::StringScan,
+    structure::{Marks, StructureScan},
 };
 
 /// The level that every CPU has.
@@ -157,5 +158,34 @@ impl StringScan for Avx2 {
         let high = unsafe { avx2::marks_in_32(high) };
         let marks = u64::from(low) | u64::from(high) << 32;
         (marks != 0).then(|| marks.trailing_zeros() as usize)
+    }
+}
+
+impl StructureScan for Sse2 {
+    #[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+    #[inline]
+    fn marks_in_64(self, block: &[u8; 64]) -> Marks {
+        // SAFETY: `scan` declares this module only for targets that have SSE2.
+        unsafe { sse2::structure(sse2::in_four(block)) }
+    }
+}
+
+/// Nothing after SSE2 finds these bytes faster in 16 bytes.
+impl StructureScan for Sse42 {
+    #[inline]
+    fn marks_in_64(self, block: &[u8; 64]) -> Marks {
+        Sse2.marks_in_64(block)
+    }
+}
+
+impl StructureScan for Avx2 {
+    #[expect(unsafe_code, reason = "a function for a feature is only safe to call where the CPU has it")]
+    #[inline]
+    fn marks_in_64(self, block: &[u8; 64]) -> Marks {
+        const NOTHING: &[[u8; 32]; 2] = &[[0; 32]; 2];
+        let (blocks, _) = block.as_chunks::<32>();
+        let blocks = blocks.first_chunk().unwrap_or(NOTHING);
+        // SAFETY: an `Avx2` only exists where the CPU has these instructions.
+        unsafe { avx2::structure(blocks) }
     }
 }

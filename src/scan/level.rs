@@ -12,10 +12,10 @@
 //! compiled for every CPU, and then each instruction in the kernel is a call. That's what `#[inline(always)]` is for in
 //! the functions that take a level.
 
-use crate::scan::strings::StringScan;
+use crate::scan::{strings::StringScan, structure::StructureScan};
 
 /// A set of instructions that the CPU at hand has, with the kernels that use them.
-pub(crate) trait Level: Copy + StringScan {
+pub(crate) trait Level: Copy + StringScan + StructureScan {
     /// Does `task` in a function of its own that's compiled for this level.
     fn run<T: Task>(self, task: T) -> T::Answer;
 }

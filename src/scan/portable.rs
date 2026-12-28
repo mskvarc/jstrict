@@ -5,6 +5,7 @@ use crate::scan::{
     stop,
     stops::Stops,
     strings::StringScan,
+    structure::{Marks, StructureScan},
     word::{HIGH, LOW, marks_from_the_first},
 };
 
@@ -41,6 +42,23 @@ impl StringScan for Portable {
     fn stop_in_64(self, block: &[u8; 64]) -> Option<usize> {
         let ([low, high], []) = block.as_chunks::<32>() else { return Some(0) };
         self.stop_in_32(low).or_else(|| self.stop_in_32(high).map(|position| 32 + position))
+    }
+}
+
+impl StructureScan for Portable {
+    #[inline]
+    fn marks_in_64(self, block: &[u8; 64]) -> Marks {
+        let mut marks = Marks::NONE;
+        for (position, byte) in block.iter().enumerate() {
+            match byte {
+                b'"' => marks.quotes |= 1 << position,
+                b'\\' => marks.backslashes |= 1 << position,
+                b'[' | b'{' => marks.opening |= 1 << position,
+                b']' | b'}' => marks.closing |= 1 << position,
+                _ => {}
+            }
+        }
+        marks
     }
 }
 

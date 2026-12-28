@@ -3,60 +3,18 @@
 use crate::{
     parse::text_of_string,
     raw_value::RawValue,
-    scan::{end_of_container, end_of_string},
+    scan::children::{Child, Children},
 };
 use alloc::borrow::Cow;
 use core::{fmt, iter::FusedIterator};
 
-/// The remaining part of an array or an object.
-#[derive(Clone, Copy)]
-struct Parts<'a> {
-    /// The text from the first byte that hasn't been read, up to and with the closing bracket.
-    rest: &'a str,
-}
-
-impl<'a> Parts<'a> {
-    /// All parts of `container`, whose first byte is the opening bracket.
-    fn of(container: &'a str) -> Parts<'a> {
-        Parts {
-            rest: container.get(1..).unwrap_or_default(),
-        }
-    }
-
-    /// Returns the text of the next value or key, or `None` at the closing bracket.
-    ///
-    /// The text is JSON, so whatever stands between two of them is whitespace and one comma or colon, and what isn't a
-    /// string or a container ends in front of a comma, a bracket or whitespace (RFC 8259 section 2).
-    fn next(&mut self) -> Option<&'a str> {
-        let bytes = self.rest.as_bytes();
-        let start = bytes.iter().position(|byte| !matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | b',' | b':'))?;
-        let from_here = bytes.get(start..)?;
-        let length = match from_here.first()? {
-            b'"' => end_of_string(from_here),
-            b'[' | b'{' => end_of_container(from_here),
-            b']' | b'}' => {
-                self.rest = "";
-                return None;
-            }
-            _ => from_here
-                .iter()
-                .position(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | b',' | b']' | b'}'))?,
-        };
-        let end = start + length;
-        let part = self.rest.get(start..end)?;
-        self.rest = self.rest.get(end..)?;
-        Some(part)
-    }
-
-    /// Returns the next value.
-    fn value(&mut self) -> Option<&'a RawValue> {
-        self.next().map(RawValue::from_text)
-    }
-
-    /// Returns the next key and its value.
-    fn member(&mut self) -> Option<(Cow<'a, str>, &'a RawValue)> {
-        let key = self.next()?;
-        Some((text_of_string(key), self.value()?))
+/// Returns the text of a key without its quotation marks and escapes.
+#[inline]
+fn text_of_key(key: Child<'_>) -> Cow<'_, str> {
+    if key.has_escape {
+        text_of_string(key.text)
+    } else {
+        Cow::Borrowed(key.text.get(1..key.text.len().saturating_sub(1)).unwrap_or_default())
     }
 }
 
@@ -77,13 +35,13 @@ impl<'a> Parts<'a> {
 #[derive(Clone)]
 pub struct RawValueItems<'a> {
     /// The remaining items.
-    parts: Parts<'a>,
+    parts: Children<'a>,
 }
 
 impl<'a> RawValueItems<'a> {
     /// The items of the array with this text.
     pub(super) fn of(array: &'a str) -> RawValueItems<'a> {
-        RawValueItems { parts: Parts::of(array) }
+        RawValueItems { parts: Children::of(array) }
     }
 }
 
@@ -97,7 +55,7 @@ impl<'a> Iterator for RawValueItems<'a> {
     type Item = &'a RawValue;
 
     fn next(&mut self) -> Option<&'a RawValue> {
-        self.parts.value()
+        self.parts.item().map(|item| RawValue::from_text(item.text))
     }
 }
 
@@ -123,13 +81,13 @@ impl FusedIterator for RawValueItems<'_> {}
 #[derive(Clone)]
 pub struct RawValueMembers<'a> {
     /// The remaining members.
-    parts: Parts<'a>,
+    parts: Children<'a>,
 }
 
 impl<'a> RawValueMembers<'a> {
     /// The members of the object with this text.
     pub(super) fn of(object: &'a str) -> RawValueMembers<'a> {
-        RawValueMembers { parts: Parts::of(object) }
+        RawValueMembers { parts: Children::of(object) }
     }
 }
 
@@ -143,7 +101,8 @@ impl<'a> Iterator for RawValueMembers<'a> {
     type Item = (Cow<'a, str>, &'a RawValue);
 
     fn next(&mut self) -> Option<(Cow<'a, str>, &'a RawValue)> {
-        self.parts.member()
+        let (key, value) = self.parts.member()?;
+        Some((text_of_key(key), RawValue::from_text(value.text)))
     }
 }
 

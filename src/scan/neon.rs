@@ -8,6 +8,7 @@ use crate::scan::{
     level::{Level, Task},
     stops::Stops,
     strings::StringScan,
+    structure::{Marks, StructureScan},
 };
 use core::arch::aarch64::{
     uint8x16_t,
@@ -60,11 +61,8 @@ impl StringScan for Neon {
     #[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
     #[inline]
     fn stop_in_64(self, block: &[u8; 64]) -> Option<usize> {
-        let ([blocks], []) = block.as_chunks::<16>().0.as_chunks::<4>() else {
-            return Some(0);
-        };
         // SAFETY: `scan` declares this module only for targets that have NEON.
-        let marks = unsafe { marks_in_64(blocks) };
+        let marks = unsafe { marks_in_64(in_four(block)) };
         (marks != 0).then(|| marks.trailing_zeros() as usize)
     }
 }
@@ -81,6 +79,23 @@ pub(crate) fn stop_in_block(block: &[u8; 16]) -> Option<usize> {
     // SAFETY: `scan` declares this module only for targets that have NEON.
     let marks = unsafe { marks(block) };
     (marks != 0).then(|| marks.trailing_zeros() as usize / WIDTH)
+}
+
+impl StructureScan for Neon {
+    #[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+    #[inline]
+    fn marks_in_64(self, block: &[u8; 64]) -> Marks {
+        // SAFETY: `scan` declares this module only for targets that have NEON.
+        unsafe { structure(in_four(block)) }
+    }
+}
+
+/// Splits 64 bytes into four blocks.
+#[inline]
+fn in_four(block: &[u8; 64]) -> &[[u8; 16]; 4] {
+    const NOTHING: &[[u8; 16]; 4] = &[[0; 16]; 4];
+    let (blocks, _) = block.as_chunks::<16>();
+    blocks.first_chunk().unwrap_or(NOTHING)
 }
 
 /// Returns the positions in `block` of all the bytes of which [`stop_in_block`] finds the first.
@@ -110,21 +125,42 @@ fn marks(block: &[u8; 16]) -> u64 {
     narrow(flags(block))
 }
 
-/// Marks each byte of the four blocks that can't be in a string as it is. Every byte has one bit, and the first byte has
-/// the lowest one.
+/// Marks each byte of the four blocks that can't be in a string as it is.
+#[inline]
+#[target_feature(enable = "neon")]
+fn marks_in_64(blocks: &[[u8; 16]; 4]) -> u64 {
+    gathered(blocks.each_ref().map(|block| flags(block)))
+}
+
+/// Marks the bytes of the four blocks that [`Marks`] names.
+#[inline]
+#[target_feature(enable = "neon")]
+fn structure(blocks: &[[u8; 16]; 4]) -> Marks {
+    let bytes = blocks.each_ref().map(|block| load(block));
+    // This turns `[` into `{` and `]` into `}`, and no other byte into one of the two.
+    let brackets = bytes.map(|bytes| vorrq_u8(bytes, vdupq_n_u8(0x20)));
+    Marks {
+        quotes: gathered(bytes.map(|bytes| vceqq_u8(bytes, vdupq_n_u8(b'"')))),
+        backslashes: gathered(bytes.map(|bytes| vceqq_u8(bytes, vdupq_n_u8(b'\\')))),
+        opening: gathered(brackets.map(|bytes| vceqq_u8(bytes, vdupq_n_u8(b'{')))),
+        closing: gathered(brackets.map(|bytes| vceqq_u8(bytes, vdupq_n_u8(b'}')))),
+    }
+}
+
+/// Turns the flags of four blocks into one bit for each byte. The first byte has the lowest one. A byte of the flags has
+/// all of its bits set or none.
 ///
 /// Each flag keeps the bit of its own position among eight bytes. The sums of neighbours then gather eight of these bits
 /// into one byte, and no two of them are the same.
 #[expect(unsafe_code, reason = "the load of a vector takes a pointer")]
 #[inline]
 #[target_feature(enable = "neon")]
-fn marks_in_64(blocks: &[[u8; 16]; 4]) -> u64 {
+fn gathered(flags: [uint8x16_t; 4]) -> u64 {
     const BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
     // SAFETY: the array has the 16 bytes that are read, and the load doesn't need any alignment.
     let bits = unsafe { vld1q_u8(BITS.as_ptr()) };
-    let [first, second, third, fourth] = blocks;
-    let low = vpaddq_u8(vandq_u8(flags(first), bits), vandq_u8(flags(second), bits));
-    let high = vpaddq_u8(vandq_u8(flags(third), bits), vandq_u8(flags(fourth), bits));
+    let [first, second, third, fourth] = flags.map(|flags| vandq_u8(flags, bits));
+    let (low, high) = (vpaddq_u8(first, second), vpaddq_u8(third, fourth));
     let all = vpaddq_u8(low, high);
     vgetq_lane_u64::<0>(vreinterpretq_u64_u8(vpaddq_u8(all, all)))
 }
@@ -143,15 +179,22 @@ fn marks_in_blocks(blocks: &[[u8; 16]; 4]) -> Option<[u64; 4]> {
 ///
 /// If you flip its bit 0x02, the quotation mark, 0x22, comes right after the control characters, so one comparison
 /// finds both.
-#[expect(unsafe_code, reason = "the load of a vector takes a pointer")]
 #[inline]
 #[target_feature(enable = "neon")]
 fn flags(block: &[u8; 16]) -> uint8x16_t {
-    // SAFETY: the block has the 16 bytes that are read, and the load doesn't need any alignment.
-    let bytes = unsafe { vld1q_u8(block.as_ptr()) };
+    let bytes = load(block);
     let quote_or_control = vcleq_u8(veorq_u8(bytes, vdupq_n_u8(0x02)), vdupq_n_u8(0x20));
     let solidus = vceqq_u8(bytes, vdupq_n_u8(b'\\'));
     vorrq_u8(quote_or_control, solidus)
+}
+
+/// Loads the bytes of a block.
+#[expect(unsafe_code, reason = "the load of a vector takes a pointer")]
+#[inline]
+#[target_feature(enable = "neon")]
+fn load(block: &[u8; 16]) -> uint8x16_t {
+    // SAFETY: the block has the 16 bytes that are read, and the load doesn't need any alignment.
+    unsafe { vld1q_u8(block.as_ptr()) }
 }
 
 /// Keeps four bits of each byte of `flags`, in which a byte has either all of its bits set or none.

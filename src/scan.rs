@@ -38,20 +38,18 @@ macro_rules! cfg_if {
 }
 
 pub(crate) mod ascii;
+pub(crate) mod children;
 pub(crate) mod digits;
 pub(crate) mod level;
 mod skip;
 pub(crate) mod stops;
 pub(crate) mod strings;
+mod structure;
 #[cfg(test)]
 mod tests;
 mod word;
 
-pub(crate) use crate::scan::{
-    digits::digits,
-    skip::{end_of_container, end_of_string},
-    word::stop,
-};
+pub(crate) use crate::scan::{digits::digits, skip::end_of_string, word::stop};
 
 cfg_if! {
     if #[cfg(all(target_arch = "aarch64", target_feature = "neon", target_endian = "little", not(jstrict_scalar)))] {
