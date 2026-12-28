@@ -1,34 +1,36 @@
-//! Changes a JSON text and writes it again. Whatever you don't touch keeps its position and its digits.
-#![expect(clippy::print_stdout, reason = "the example prints its result")]
+//! How do I change a setting and leave the rest of a file alone?
+//!
+//! You need this when a program edits a file that a person also edits. Every other member keeps its place and every
+//! number its spelling.
+//!
+//! A `Value` doesn't store whitespace or the escapes of a string. Write it with the layout that the file already has, or
+//! every line changes.
+//!
+//! `insert` adds a member if none has the key. `get_required_mut` returns an error instead, so a wrong key can't add a
+//! setting that nobody reads.
 
-use jstrict::{Error, Object, Value};
+use jstrict::{Error, Format, Value};
 
-/// The default settings.
-const DEFAULTS: &str = r#"{
-  "name": "shop",
-  "server": {"host": "localhost", "port": 8080},
-  "rate": 0.250,
-  "debug": true
-}"#;
-
-/// Sets every member of `changes` in `base`. Existing keys keep their position, and new ones go to the end.
-fn merge(base: &mut Object, changes: Object) {
-    for (key, value) in changes {
-        base.insert(key, value);
-    }
-}
+/// The layout of the file, with four spaces for each level.
+const LAYOUT: Format = Format::pretty().indent_spaces(4);
 
 fn main() -> Result<(), Error> {
-    let mut settings = Value::parse(DEFAULTS)?;
+    let file = r#"{
+    "name": "shop",
+    "server": {
+        "host": "localhost",
+        "port": 8080
+    },
+    "rate": 0.250
+}"#;
+    let mut settings = Value::parse(file)?;
+    assert_eq!(settings.format(&LAYOUT).to_string(), file);
 
-    // Every key on the way has to exist. If one is missing, the error names it.
     *settings.get_required_mut("server")?.get_required_mut("port")? = 9090.into();
+    assert_eq!(settings.format(&LAYOUT).to_string(), file.replace("8080", "9090"));
 
-    let settings: &mut Object = (&mut settings).try_into()?;
-    settings.remove_required("debug")?;
-    settings.rename_key("rate", "taxRate");
-    merge(settings, Value::parse(r#"{"name": "bookshop", "tags": ["new"]}"#)?.try_into()?);
-
-    println!("{settings:#}");
+    // The key is wrong, so nothing changes.
+    let error = settings.get_required_mut("server")?.get_required_mut("prot").err();
+    assert_eq!(error.map(|error| error.to_string()).as_deref(), Some(r#"missing key "prot""#));
     Ok(())
 }

@@ -11,6 +11,7 @@ mod equality;
 mod errors;
 mod expressions;
 mod limits;
+mod lines;
 mod literals;
 mod lookups;
 mod members_and_items;

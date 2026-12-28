@@ -54,6 +54,26 @@ use alloc::{string::String, vec::Vec};
 /// If you keep many small documents, they take less memory as values, or as one document over an array of all of them.
 /// The README has numbers for a small text. Any release can change these numbers.
 ///
+/// # A text on every line
+///
+/// Logs and exports often have one JSON text on each line, which is called NDJSON or JSON Lines. A line feed inside of
+/// a string is always written as an escape, so `lines` cuts such a file in the right places, and a broken line costs
+/// only itself:
+///
+/// ```
+/// use jstrict::{Document, Error};
+///
+/// fn level(line: &str) -> Result<u8, Error> {
+///     Ok(Document::parse(line)?.read_required("level")?)
+/// }
+///
+/// let log = "{\"level\": 3}\n{\"level\": \n{\"level\": 5}\n";
+/// let mut levels = log.lines().map(level);
+/// assert_eq!(levels.next(), Some(Ok(3)));
+/// assert!(levels.next().is_some_and(|broken| broken.is_err()));
+/// assert_eq!(levels.next(), Some(Ok(5)));
+/// ```
+///
 /// # Formatting and comparing
 ///
 /// `Display` writes compact JSON, and `{:#}` indents it. Other flags have no effect. [`source`](Document::source)

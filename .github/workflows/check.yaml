@@ -39,7 +39,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       # Dependabot also updates fuzz/Cargo.lock, a workspace of its own.
       - run: cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
-      - run: cargo "+$NIGHTLY" doc --no-deps --all-features --locked
+      - run: cargo "+$NIGHTLY" doc --no-deps --all-features --locked -Zunstable-options -Zrustdoc-scrape-examples
         env:
           RUSTDOCFLAGS: -D warnings --cfg docsrs
       - run: cargo build --no-default-features --features serde --target thumbv7em-none-eabi --locked

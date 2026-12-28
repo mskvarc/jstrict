@@ -18,6 +18,8 @@ include = ["/src", "/examples", "/README.md", "/CHANGELOG.md", "/LICENSE-APACHE.
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
+# Shows the lines of `examples/` that use an item below its documentation.
+cargo-args = ["-Zunstable-options", "-Zrustdoc-scrape-examples"]
 
 [features]
 default = ["std"]
@@ -58,6 +60,8 @@ libc = "0.2.192"
 [[example]]
 name = "own_types"
 required-features = ["serde"]
+# In a crate with dev-dependencies, one example has to ask for this, and then rustdoc shows all of them.
+doc-scrape-examples = true
 
 [[example]]
 name = "read_config"

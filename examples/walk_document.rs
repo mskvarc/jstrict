@@ -1,45 +1,37 @@
-//! Walks JSON of any shape and collects the strings that look like a URL, each with its path and location.
+//! How do I find every link in JSON of any shape?
 //!
-//! The same code works for a document and for a value. The walk doesn't recurse, so no depth can overflow the stack.
-#![expect(clippy::print_stdout, reason = "the example prints its result")]
+//! You need this when you don't know where in the JSON something is, such as a link, a secret or an old name. `walk`
+//! visits every value, and its `path` says where the value is that you just got.
+//!
+//! A `for` loop consumes the walk, and then you can't ask it for the path. Use `while let`. The walk doesn't
+//! recurse, so deep nesting can't overflow the stack, as it could in a function that calls itself.
 
-use jstrict::{Document, Location, ParseError, ValueRef, json};
+use jstrict::{Document, ParseError, ValueRef, json};
 
-/// A string that was found.
-struct Found<'a> {
-    /// The keys and indices that lead to it, as a JSON Pointer.
-    path: String,
-    /// The string.
-    url: &'a str,
-    /// Its line and column, if it's part of a document.
-    at: Option<Location>,
-}
-
-/// Every string in `root` that starts with `https://`, in the order of the text.
-fn urls<'a>(root: impl Into<ValueRef<'a>>) -> Vec<Found<'a>> {
+/// Returns the path and the text of every string that starts with `https://`, in the order of the JSON.
+fn links<'a>(root: impl Into<ValueRef<'a>>) -> Vec<(String, &'a str)> {
     let mut found = Vec::new();
-    // The iterator knows the path of the value it returned last, so use `while let` to keep it around.
     let mut walk = root.into().walk();
     while let Some(value) = walk.next() {
-        if let Some(url) = value.as_str().filter(|text| text.starts_with("https://")) {
-            found.push(Found {
-                path: walk.path(),
-                url,
-                at: value.location(),
-            });
+        if let Some(link) = value.as_str().filter(|text| text.starts_with("https://")) {
+            found.push((walk.path(), link));
         }
     }
     found
 }
 
 fn main() -> Result<(), ParseError> {
-    let doc = Document::parse("{\n  \"home\": \"https://example.org\",\n  \"more\": [\"https://example.com\", 7]\n}")?;
-    let value = json!({"link": {"href": "https://example.net"}});
-    for Found { path, url, at } in urls(&doc).into_iter().chain(urls(&value)) {
-        match at {
-            Some(at) => println!("{path}: {url} at {at}"),
-            None => println!("{path}: {url}"),
-        }
-    }
+    let document = Document::parse(r#"{"home": "https://example.org", "more": [7, {"a/b": "https://example.com"}]}"#)?;
+    let expected = [("/home", "https://example.org"), ("/more/1/a~1b", "https://example.com")];
+    assert_eq!(links(&document), expected.map(|(path, link)| (path.to_owned(), link)));
+
+    // A path is a JSON Pointer, so it leads back to the value. The key `a/b` has an escape in it.
+    assert!(document.pointer("/more/1/a~1b").is_ok_and(|link| link == "https://example.com"));
+
+    // The same function takes a `Value`.
+    assert_eq!(links(&json!({"href": "https://example.net"})).len(), 1);
+
+    let deep = "[".repeat(100_000) + "\"https://example.org\"" + &"]".repeat(100_000);
+    assert_eq!(links(&Document::parse(&deep)?).len(), 1);
     Ok(())
 }

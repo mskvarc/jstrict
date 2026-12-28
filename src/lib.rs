@@ -30,6 +30,7 @@
 //! | [`ValueRef`] | code that reads either of the two |
 //! | [`Number`] | a number with every digit of its text, which is only rounded if you ask for it |
 //! | [`RawValue`] | JSON that you check once and pass on exactly as written |
+//! | [`Reader`] | checking, counting or finding something in a text, one [`Token`] at a time |
 //! | your own types | `from_str`, `to_string` and `to_writer`, with the `serde` feature |
 //!
 //! # Reading
@@ -38,6 +39,7 @@
 //! into a Rust type, or return an error that says what's wrong and where. Every error converts into [`Error`], so you
 //! can use `?` throughout. There are other ways to read, and [`ValueRef`] shows them all: `get_required` and
 //! `get_optional` return the JSON itself, you can `match` on its [`View`], and the `as_` methods return an `Option`.
+//! [`pointer`](ValueRef::pointer) follows a path such as `/server/port`.
 //!
 //! ```
 //! use jstrict::{Error, ParseOptions};
@@ -142,10 +144,11 @@
 //! `from_str` and `from_slice` read a type from a text. `to_string` and `to_vec` write one, `append_to_vec` adds its
 //! text to the end of a vector, and `to_writer` sends it to an `io::Write`. `from_value` reads a type from a
 //! [`Document`] or a [`Value`], which its strings can borrow from, and `to_value` builds a [`Value`]. A [`RawValue`]
-//! field keeps the text of its value.
+//! field keeps the text of its value, and `to_raw_value` writes a type into one.
 //!
-//! The docs of `from_value` explain how numbers are read, and those of [`Value`] how JSON converts to other formats. To
-//! refuse duplicate keys or deep nesting, parse with [`ParseOptions`] and pass the document to `from_value`.
+//! The docs of `from_value` explain how numbers are read, and those of [`Value`] how JSON converts to other formats.
+//! `Rounded` is for JSON whose numbers may be rounded on the way. To refuse duplicate keys or deep nesting, parse with
+//! [`ParseOptions`] and pass the document to `from_value`.
 //!
 //! serde recurses, so a type or another format can nest at most 128 levels. Between a [`Value`] and a document there's
 //! no limit.

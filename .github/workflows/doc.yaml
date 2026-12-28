@@ -37,6 +37,7 @@ jobs:
       # A link to an item behind a feature must resolve without it too.
       - run: cargo doc --no-deps --no-default-features --locked
       # As docs.rs builds it, on nightly and with `--cfg docsrs`, which marks the items behind a feature.
-      - run: cargo "+$NIGHTLY" doc --no-deps --all-features --locked
+      # The `-Z` flags are those of `package.metadata.docs.rs`, which show the examples next to the items they use.
+      - run: cargo "+$NIGHTLY" doc --no-deps --all-features --locked -Zunstable-options -Zrustdoc-scrape-examples
         env:
           RUSTDOCFLAGS: -D warnings --cfg docsrs

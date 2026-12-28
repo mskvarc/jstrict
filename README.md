@@ -1,79 +1,101 @@
-<h1 align="center">jstrict</h1>
+# `jstrict`
 
-<p align="center">
-  <strong>Strict JSON for Rust that keeps member order, duplicate keys and every digit.</strong><br>
-  Parse, edit, compare and write RFC 8259 JSON. It's <code>no_std</code>, no input makes it panic, and parsing uses SIMD on AArch64 and x86-64.
+`jstrict` reads, changes, compares and writes JSON. It keeps the order of members, duplicate keys and every digit of a number. If you read `{"to": "a", "amount": 0.10, "to": "b"}` and write it again, both `to` members are still there in the same order, and the amount is still `0.10`.
+
+It accepts JSON as RFC 8259 defines it, without comments, trailing commas or other extensions. A parse error has the line and the column, and no input makes the parser panic. `jstrict` works without the standard library but needs an allocator, and it uses SIMD on AArch64 and x86-64.
+
+<!-- badges: alloc rfc/8259 rfc/8785 rfc/6901 rfc/7396 ci/corpus -->
+
+<p>
+  <a href="https://crates.io/crates/jstrict"><img alt="latest version on crates.io" src="https://img.shields.io/crates/v/jstrict?style=plastic&amp;labelColor=14284c&amp;label=crates.io&amp;color=005fb9"></a>
+  <a href="https://docs.rs/jstrict"><img alt="documentation on docs.rs" src="https://img.shields.io/static/v1?style=plastic&amp;labelColor=14284c&amp;label=docs&amp;message=docs.rs&amp;color=005fb9"></a>
+  <a href="#licence"><img alt="licence" src="https://img.shields.io/crates/l/jstrict?style=plastic&amp;labelColor=14284c&amp;label=licence&amp;color=1f7a37"></a>
+  <a href="#stability"><img alt="oldest supported rust version" src="https://img.shields.io/crates/msrv/jstrict?style=plastic&amp;labelColor=14284c&amp;label=rust&amp;color=b45309"></a>
+  <a href="#features"><img alt="supports no_std + alloc" src="https://img.shields.io/static/v1?style=plastic&amp;labelColor=14284c&amp;label=supports&amp;message=no_std+%2B+alloc&amp;color=b45309"></a>
+  <br>
+  <a href="https://github.com/mskvarc/jstrict/actions/workflows/tests.yaml?query=branch%3Amain"><img alt="tests" src="https://img.shields.io/github/actions/workflow/status/mskvarc/jstrict/tests.yaml?style=plastic&amp;labelColor=14284c&amp;branch=main&amp;event=push&amp;label=tests"></a>
+  <a href="https://github.com/mskvarc/jstrict/actions/workflows/miri.yaml?query=branch%3Amain"><img alt="miri" src="https://img.shields.io/github/actions/workflow/status/mskvarc/jstrict/miri.yaml?style=plastic&amp;labelColor=14284c&amp;branch=main&amp;event=push&amp;label=miri"></a>
+  <a href="https://github.com/mskvarc/jstrict/actions/workflows/corpus.yaml?query=branch%3Amain"><img alt="corpus" src="https://img.shields.io/github/actions/workflow/status/mskvarc/jstrict/corpus.yaml?style=plastic&amp;labelColor=14284c&amp;branch=main&amp;event=push&amp;label=corpus"></a>
+  <a href="https://www.rfc-editor.org/rfc/rfc8259"><img alt="implements rfc 8259" src="https://img.shields.io/static/v1?style=plastic&amp;labelColor=14284c&amp;label=rfc&amp;message=8259&amp;color=6f42c1"></a>
+  <a href="https://www.rfc-editor.org/rfc/rfc8785"><img alt="implements rfc 8785" src="https://img.shields.io/static/v1?style=plastic&amp;labelColor=14284c&amp;label=rfc&amp;message=8785&amp;color=6f42c1"></a>
+  <a href="https://www.rfc-editor.org/rfc/rfc6901"><img alt="implements rfc 6901" src="https://img.shields.io/static/v1?style=plastic&amp;labelColor=14284c&amp;label=rfc&amp;message=6901&amp;color=6f42c1"></a>
+  <a href="https://www.rfc-editor.org/rfc/rfc7396"><img alt="implements rfc 7396" src="https://img.shields.io/static/v1?style=plastic&amp;labelColor=14284c&amp;label=rfc&amp;message=7396&amp;color=6f42c1"></a>
 </p>
 
-<p align="center">
-  <a href="#overview">Overview</a> ·
-  <a href="#usage">Usage</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#correctness">Correctness</a> ·
-  <a href="#scope">Scope</a> ·
-  <a href="#comparison">Comparison</a> ·
-  <a href="#stability">Stability</a> ·
-  <a href="#licence">Licence</a>
-</p>
+**Use** &nbsp;[Getting&nbsp;started](#getting-started) · [Types](#choose-a-type) · [Read](#read-text-from-outside) · [Errors](#show-where-a-mistake-is) · [Change](#change-a-value) · [Duplicate&nbsp;keys](#handle-duplicate-keys) · [Tokens](#read-without-a-tree) · [Write](#build-and-write) · [Compare](#compare) · [Serde](#read-and-write-your-own-types) · [Sign](#sign-or-hash) · [`serde_json`](#use-it-beside-serde_json) · [Examples](#complete-examples)<br>
+**Details** &nbsp;[Why&nbsp;`jstrict`](#why-jstrict) · [Where&nbsp;it&nbsp;fits](#where-it-fits) · [Comparison](#comparison) · [Standards](#standards) · [Features](#features) · [Stability](#stability) · [Correctness](#correctness) · [Benchmarks](#benchmarks)<br>
+**Project** &nbsp;[Community](#community) · [Licence](#licence)
 
-<p align="center">
-  <a href="https://crates.io/crates/jstrict"><img alt="crates.io" src="https://img.shields.io/crates/v/jstrict"></a>
-  <a href="https://docs.rs/jstrict"><img alt="docs.rs" src="https://img.shields.io/docsrs/jstrict"></a>
-  <a href="#licence"><img alt="licence: MIT OR Apache-2.0" src="https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue"></a>
-  <img alt="msrv: 1.89.0" src="https://img.shields.io/badge/msrv-1.89.0-orange">
-</p>
+## Getting started
 
-<p align="center">
-  <a href="https://github.com/mskvarc/jstrict/actions/workflows/tests.yaml"><img alt="tests" src="https://github.com/mskvarc/jstrict/actions/workflows/tests.yaml/badge.svg"></a>
-  <a href="https://github.com/mskvarc/jstrict/actions/workflows/clippy.yaml"><img alt="clippy" src="https://github.com/mskvarc/jstrict/actions/workflows/clippy.yaml/badge.svg"></a>
-  <a href="https://github.com/mskvarc/jstrict/actions/workflows/miri.yaml"><img alt="miri" src="https://github.com/mskvarc/jstrict/actions/workflows/miri.yaml/badge.svg"></a>
-  <a href="https://github.com/mskvarc/jstrict/actions/workflows/deny.yaml"><img alt="deny" src="https://github.com/mskvarc/jstrict/actions/workflows/deny.yaml/badge.svg"></a>
-</p>
-
----
-
-## Overview
-
-Most JSON parsers drop things without telling you. Read `{"to": "a", "amount": 0.10, "to": "b"}` into a map of floats, write it back out, and you've lost one of the two `to` members and a digit of the amount. Plenty of programs never notice. You will if you pass JSON along, edit it, compare it or sign it, or if you have to tell someone where their file is broken. That's what `jstrict` is for.
-
-- It accepts the grammar of [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259) and nothing else. Comments, trailing commas, `NaN`, a byte order mark and invalid UTF-8 are all errors. There's no lenient mode, because two programs that each repair a broken text can end up reading different things from it.
-- `Document` is a parsed text. It's read-only, and it knows the line and column of every value. `Value` is the one you can change. Write your reading code once, against `ValueRef`, and it works on both.
-- It doesn't lose data behind your back. A `Number` keeps all its digits and is only rounded when you ask for an `f64` or `f32` by name. `to_f64` gives you a float only if no digit is lost. Lookups say in their name what they do with a duplicate key.
-- `==` follows [RFC 6902 section 4.6](https://www.rfc-editor.org/rfc/rfc6902#section-4.6) and JSON Schema, so `1.0` equals `1` and member order doesn't matter. When it does matter, `is_identical` also compares the order of members and the spelling of numbers.
-- Errors tell you what's wrong, what was expected, and the line and column. They don't show the contents of strings, because errors end up in logs. The one exception is the name of an enum variant that your type doesn't have.
-- `canonical` writes the [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) form, for signatures and hashes.
-- With the `serde` feature you can read and write your own types, and a `NumberBuf` or `Value` field keeps every digit in both directions.
-
-## Usage
-
-```sh
+```bash
 cargo add jstrict
 ```
 
-### Which type to use
+Parse a text into a `Document`, and read each member straight into the type you need.
 
-| Type | Use it for |
+```rust
+use jstrict::{Document, Error};
+
+fn main() -> Result<(), Error> {
+    let text = r#"{"id": "a7", "quantity": 2, "note": null}"#;
+    let order = Document::parse(text)?;
+
+    let id: &str = order.read_required("id")?;
+    let quantity: u32 = order.read_required("quantity")?;
+    let note: Option<&str> = order.read_optional("note")?;
+    assert_eq!((id, quantity, note), ("a7", 2, None));
+
+    let error = order.read_required::<u32>("id").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "expected a number, found a string at line 1, column 8"
+    );
+    Ok(())
+}
+```
+
+If your types derive `Deserialize`, you can [read them directly](#read-and-write-your-own-types). The full API is on [docs.rs](https://docs.rs/jstrict). There are also [complete examples](#complete-examples) for tasks that need more than one call.
+
+## Why `jstrict`
+
+I wrote `jstrict` to have a correct JSON parser that I can build other standards on, such as JSON-LD. I also wanted it to be fast.
+
+Such a standard can be stricter than JSON itself. JSON-LD, for example, [doesn't allow](https://www.w3.org/TR/json-ld11/#json-ld-grammar) an object with a duplicate key. To refuse such an object, you need a parser that tells you about duplicate keys.
+
+`jstrict` runs in [Andromeda](https://andromeda.skvarc.com), an open-source context broker that I also write.
+
+## Usage
+
+### Choose a type
+
+| Type | What it is for |
 |---|---|
-| `Document` | Reading a text. It's read-only, and its errors have a line and column |
-| `Value` | Changing JSON, or building it with `json!` or from Rust types |
-| `ValueRef` | Functions that read either of the two, like `fn total<'a>(cart: impl Into<ValueRef<'a>>)` |
-| `RawValue` | JSON that you check once and pass on exactly as written |
-| Your own types | `from_str`, `from_value`, `to_string` and `to_writer`, with the `serde` feature |
+| `Document` | Reading a text. It knows the line and column of every value |
+| `Value` | Changing JSON, or building it with `json!` |
+| `ValueRef` | Functions that read a `Document` or a `Value` |
+| `RawValue` | JSON that you pass on exactly as it was written |
+| `Reader` | Going through a text once, token by token |
+| Your own types | `from_str` and `to_string`, with the `serde` feature |
 
-### Reading a text
+If you write a function that reads JSON, let it take `impl Into<ValueRef<'_>>`. You can then call it with a `&Document` or a `&Value`.
 
-Use `ParseOptions` to say what you won't accept from outside. Then read each member with `?`, straight into the type you want. An integer that doesn't fit is an error and never gets truncated. Lists go into a `Vec`.
+### Read text from outside
+
+With `ParseOptions`, you set limits for JSON from outside. `read_required` returns an error if an integer doesn't fit its type, and it can read a list into a `Vec`.
 
 ```rust
 use jstrict::{Error, ParseOptions};
 
-const REQUEST: ParseOptions = ParseOptions::new().reject_duplicate_keys().max_depth(64).max_values(10_000);
+const REQUEST: ParseOptions = ParseOptions::new()
+    .reject_duplicate_keys()
+    .max_depth(64)
+    .max_values(10_000);
 
 struct Order {
     id: String,
     quantity: u32,
     tags: Vec<String>,
-    note: Option<String>,
 }
 
 fn read_order(body: &[u8]) -> Result<Order, Error> {
@@ -82,35 +104,32 @@ fn read_order(body: &[u8]) -> Result<Order, Error> {
         id: order.read_required("id")?,
         quantity: order.read_required("quantity")?,
         tags: order.read_required("tags")?,
-        note: order.read_optional("note")?,
     })
 }
 
 fn main() -> Result<(), Error> {
-    let order = read_order(br#"{"id": "a7", "quantity": 2, "tags": ["new"], "note": null}"#)?;
-    assert_eq!((order.id.as_str(), order.quantity, order.note), ("a7", 2, None));
+    let order = read_order(br#"{"id": "a7", "quantity": 2, "tags": ["new"]}"#)?;
+    assert_eq!((order.id.as_str(), order.quantity), ("a7", 2));
     assert_eq!(order.tags, ["new"]);
 
-    let error = read_order(br#"{"id": "a7"}"#).map(|order| order.id).unwrap_err();
-    assert_eq!(error.to_string(), r#"missing key "quantity" in the object at line 1, column 1"#);
-
-    let error = read_order(br#"{"id": "a7", "quantity": 2, "id": "a8"}"#).map(|order| order.id).unwrap_err();
-    assert_eq!(error.to_string(), r#"duplicate key "id" at line 1, column 29, first at line 1, column 2"#);
+    let error = read_order(br#"{"id": "a7", "id": "a8"}"#).err().unwrap();
+    assert_eq!(
+        error.to_string(),
+        r#"duplicate key "id" at line 1, column 14, first at line 1, column 2"#
+    );
     Ok(())
 }
 ```
 
-`read_required` and `read_optional` work for the Rust types listed on `ValueRef`, and for your own types if they implement `TryFrom<ValueRef<'_>>` with an error that a `ShapeError` converts into. `read_optional` returns `None` for `null` as well as for a missing key. Use `Vec<T>` for a list, `Vec<Option<T>>` if some of its items can be `null`, and `BTreeMap<String, T>` or `HashMap<String, T>` for an object with arbitrary keys.
+`read_optional` returns `None` if the key is missing or its value is `null`. To read a type of your own, implement `TryFrom<ValueRef<'_>>` for it. `get_required` and `get_optional` return the value without converting it, and `pointer("/items/0/price")` follows a JSON Pointer.
 
-You can't `read_required` a plain `Value`, because that conversion never fails. Write `get_required("meta")?.to_value()` instead. `Option<Value>` and `HashMap<String, Value>` work like any other type.
+In a server, look at `error.kind()`. `Parse` means that the body isn't JSON or that one of your options refuses it, so answer with a 400. `Shape` and `Serde` mean that the content is wrong, so answer with a 422.
 
-`get_required` and `get_optional` give you the JSON itself, which you can compare with a string, a `bool` or an integer, as in `order.get_required("status")? == "open"`.
+Limit the length of a text before you parse it, because parsed JSON can take many times the memory of its text. On a 64-bit computer, the 41 bytes under [Getting started](#getting-started) take about 340 bytes as a `Value` and 460 as a `Document`. A list of zeros with 200&nbsp;kB takes 3.4&nbsp;MB as a `Value` and 2&nbsp;MB as a `Document`.
 
-If you're writing a server, `error.kind()` tells you whether the text wasn't JSON at all (a 400) or was JSON of the wrong shape (a 422).
+### Show where a mistake is
 
-### Reporting errors
-
-A line and column are enough for a person with the file open. Another program usually wants the name of the field, so `path_in` gives you the path to it as a JSON Pointer ([RFC 6901](https://www.rfc-editor.org/rfc/rfc6901)). `{error:#}` prints the message without the location.
+A person with the file open needs the line and the column. A program often needs the path of the field, and `path_in` returns it as a JSON Pointer.
 
 ```rust
 use jstrict::{Document, Error};
@@ -123,82 +142,124 @@ fn port(text: &str) -> Result<u16, Error> {
 fn main() {
     let text = r#"{"server": {"port": 80800}}"#;
     let error = port(text).unwrap_err();
-    assert_eq!(error.to_string(), "expected a number that fits u16, found 80800 at line 1, column 21");
+    assert_eq!(
+        error.to_string(),
+        "expected a number that fits u16, found 80800 at line 1, column 21"
+    );
+
     let path = error.location().map(|at| at.path_in(text));
     assert_eq!(path.as_deref(), Some("/server/port"));
-    assert_eq!(format!("{error:#}"), "expected a number that fits u16, found 80800");
-
-    let error = port("{\"server\": {\"port\": 8080} // the default\n}").unwrap_err();
-    assert_eq!(error.to_string(), "expected ',' or '}', found '/' (JSON has no comments) at line 1, column 27");
 }
 ```
 
-This works for syntax errors, failed lookups and types read through serde. Errors about a `Value` have no location, so parse into a `Document` if somebody is going to read them.
+You get a location and a path for broken JSON, for a missing or wrong member, and for types that you read through serde. For a missing member, they point to the object that should have it. An error from reading a member of a `Value` has no location, so use a `Document` if someone is going to read the message.
 
-### Changing a value
+Error messages don't show the contents of strings, because they often end up in logs. There are two exceptions. One is the name of an enum variant that your type doesn't have, and the other is a message that your own type writes. A message can also show a key, a number or the character where the text stops being JSON. `error.redacted()` leaves out everything that comes from the JSON.
 
-Members you don't touch stay where they are, and numbers keep their spelling. The original whitespace and string escapes are gone, because a `Value` doesn't store them.
+### Change a value
+
+A `Value` keeps the order of members and the spelling of numbers. It doesn't store whitespace or the way a string was escaped.
 
 ```rust
 use jstrict::{Error, Number, Value};
 
 fn main() -> Result<(), Error> {
-    let mut account = Value::parse(r#"{"balance": 1234567890.12345678901234567890, "owner": {"active": true}}"#)?;
+    let text = r#"{"balance": 1234567890.12345678901234567890, "open": true}"#;
+    let mut account = Value::parse(text)?;
 
-    let active = account.get_required_mut("owner")?.get_required_mut("active")?;
-    assert!(*active == true);
-    *active = false.into();
-    assert_eq!(account.to_string(), r#"{"balance":1234567890.12345678901234567890,"owner":{"active":false}}"#);
+    *account.get_required_mut("open")? = false.into();
+    assert_eq!(
+        account.to_string(),
+        r#"{"balance":1234567890.12345678901234567890,"open":false}"#
+    );
 
     let balance: &Number = account.read_required("balance")?;
-    assert_eq!(balance.as_str(), "1234567890.12345678901234567890");
-    assert_eq!((balance.to_f64(), balance.to_f64_rounded()), (None, Some(1234567890.1234567)));
+    assert_eq!(balance.to_f64(), None);
+    assert_eq!(balance.to_f64_rounded(), Some(1234567890.1234567));
     Ok(())
 }
 ```
 
-`to_f64` returns a float only when the shortest text of that float is the same number. `read_required::<f64>` gives you the nearest float, just like `to_f64_rounded`. Integer types look at the value and not at the spelling, so `1e3` reads as 1000. To use a decimal type from another crate, pass it `as_str()`, and come back with `"0.10".parse::<NumberBuf>()`.
+`to_f64` returns a float only if you get the same number again when you write that float. `to_f64_rounded` and `read_required::<f64>` return the nearest one. For a decimal type of another crate, parse the text from `as_str()`. To turn its text back into a number, use `"0.10".parse::<NumberBuf>()`.
 
-`Object` has `insert`, `push`, `insert_at`, `rename_key`, `retain`, `sort_keys`, and a separate `remove_` method for each way to handle a duplicate key. `Array` dereferences to a slice of values, and you change it like a `Vec`.
+An `Object` has methods such as `insert`, `rename_key` and `sort_keys`, and you change an `Array` like a `Vec`. `merge_patch` applies a JSON Merge Patch.
 
-### Duplicate keys
+### Handle duplicate keys
 
-RFC 8259 lets an object repeat a key, so there's no plain `get`. You pick the lookup that does what you want when it happens.
+RFC 8259 doesn't forbid duplicate keys, so there is no plain `get`. Pick the method by what should happen if no member has the key, or if several do. The `get_` methods return the value, and the `read_` methods also convert it.
 
-| Lookup | No member | One | Several |
-|---|---|---|---|
-| `get_required`, `read_required` | error | the value | error |
-| `get_optional`, `read_optional` | `None` | the value | error |
-| `get_last` | `None` | the value | the last value, which is what most parsers give you |
-| `get_all` | nothing | the value | every value, in order |
+| Method | No member | Several |
+|---|---|---|
+| `get_required`, `read_required` | an error | an error |
+| `get_optional`, `read_optional` | `None` | an error |
+| `get_last` | `None` | the last value |
+| `get_all` | nothing | all values, in order |
 
-`duplicates` lists the members of an object whose key already came up earlier, with their locations. To refuse such a text outright, parse it with `ParseOptions::reject_duplicate_keys`.
+`get_last` and `get_all` aren't methods of `Document`, so call them on `document.root()`. All of these methods return an error if the value isn't an object.
 
-### Building and writing
+`duplicates` lists the members of an object whose key an earlier member already has. `ParseOptions::reject_duplicate_keys` refuses a text with a duplicate key at any depth.
 
-`json!` takes a JSON literal with Rust values in it. A plain variable is moved, and anything behind a `&` is copied, whole `Vec`s and slices included. An `Option` becomes its contents or `null`. Floats have to go through `Value::try_from`, because a float can be NaN and JSON has no NaN.
+### Read without a tree
+
+A `Reader` goes through the tokens of a text and reports the same errors as a parser. It keeps a copy of the text and a note for each array and object that is still open, so its memory doesn't grow with the number of values. After a key, `read_raw` returns the whole value of that member as it was written. To skip the value, call `read_raw()?` and ignore what it returns.
+
+```rust
+use jstrict::{ParseError, RawValue, Reader, Token};
+
+/// Returns the payload of a message, exactly as it was sent.
+fn payload(message: &str) -> Result<Option<&RawValue>, ParseError> {
+    let mut payload = None;
+    let mut reader = Reader::new(message);
+    while let Some(token) = reader.next() {
+        if let Token::Key(key) = token? {
+            let value = reader.read_raw()?;
+            if key == "payload" {
+                payload = Some(value);
+            }
+        }
+    }
+    Ok(payload)
+}
+
+fn main() -> Result<(), ParseError> {
+    let message = r#"{"id": 7, "payload": { "total": 1.50 }}"#;
+    let payload = payload(message)?.map(RawValue::as_str);
+    assert_eq!(payload, Some(r#"{ "total": 1.50 }"#));
+    Ok(())
+}
+```
+
+If a file has one JSON text on each line, parse each of `text.lines()`. A line break inside a string is always written as an escape, so it never splits a text.
+
+### Build and write
+
+`json!` takes a JSON literal with Rust values in it. A variable is moved into the value, and what is behind a `&` is copied. JSON has no NaN, so convert a float variable with `Value::try_from`.
 
 ```rust
 use jstrict::{NonFinite, Value, json};
 
 fn main() -> Result<(), NonFinite> {
-    let (name, unit, tags) = ("roof".to_owned(), None::<String>, vec!["north", "outdoor"]);
+    let (name, unit) = ("roof".to_owned(), None::<String>);
     let sensor = json!({
-        "name": &name,
+        "name": name,
         "unit": unit,
-        "tags": &tags,
         "scale": 1.50,
         "reading": Value::try_from(281.5)?,
     });
-    assert_eq!(sensor.to_string(), r#"{"name":"roof","unit":null,"tags":["north","outdoor"],"scale":1.50,"reading":281.5}"#);
+    assert_eq!(
+        sensor.to_string(),
+        r#"{"name":"roof","unit":null,"scale":1.50,"reading":281.5}"#
+    );
     assert_eq!(format!("{:#}", json!({"id": 7})), "{\n  \"id\": 7\n}");
     Ok(())
 }
 ```
 
-`Display` writes compact JSON and `{:#}` indents it. Use `Format` for other indents, `write_to` for an `io::Write`, and `quoted` to write a single string if you're putting JSON together by hand.
+`{:#}` indents by two spaces, and `Format` has other layouts. `write_to` writes to an `io::Write`, and `quoted` writes a single string.
 
-### Comparing
+### Compare
+
+With `==`, two values are equal if their JSON means the same. The order of members doesn't matter, and `1.0` equals `1`. No number is rounded for this, so `0.1` and `0.10000000000000000001` are different. `is_identical` also compares the order of members and the spelling of numbers.
 
 ```rust
 use jstrict::{Document, ParseError, json};
@@ -207,27 +268,27 @@ fn main() -> Result<(), ParseError> {
     let ours = Document::parse(r#"{"id": 7, "size": 1.0}"#)?;
     let theirs = Document::parse(r#"{"size": 1, "id": 7}"#)?;
 
-    // Neither the order of members nor the spelling of a number counts, and every digit does.
     assert_eq!(ours, theirs);
     assert_eq!(ours, json!({"id": 7, "size": 1}));
-    // The same order and the same digits too, whatever the whitespace.
     assert!(!ours.is_identical(&theirs));
     Ok(())
 }
 ```
 
-This also means that `assert_eq!` won't catch a changed member order or a number that's spelled differently. If your test cares about those, use `is_identical` or compare the texts.
+So `assert_eq!` doesn't notice when a member moves or `1.0` becomes `1`. If that matters in a test, use `is_identical` or compare the texts.
 
-### Your own types
+### Read and write your own types
 
-```sh
+```bash
 cargo add jstrict --features serde
 ```
 
-`from_str` and `to_string` read and write your types directly, with no `Value` in between. A `NumberBuf` or `Value` field keeps every digit of its numbers. A `Box<RawValue>` field keeps the member's text exactly as it was, whitespace and escapes included.
+`from_str` and `to_string` read and write types that derive `Deserialize` and `Serialize`. A `NumberBuf` or `Value` field keeps every digit, and a `Box<RawValue>` field keeps the text of the member as it was.
+
+Behind `#[serde(flatten)]` and in an untagged or internally tagged enum, serde puts the data into a buffer of its own first. A number then keeps its value but not its spelling, so `1.50` becomes `1.5`. A `Box<RawValue>` loses the whitespace too.
 
 ```rust
-use jstrict::{Error, NumberBuf, RawValue, Value};
+use jstrict::{Error, NumberBuf, Value};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -235,135 +296,238 @@ struct Invoice {
     id: u32,
     total: NumberBuf,
     meta: Value,
-    signed: Box<RawValue>,
 }
 
 fn main() -> Result<(), Error> {
-    let text = r#"{"id":7,"total":1999.90,"meta":{"b":1.0,"a":[2e0]},"signed":{ "by" : "\u0061" }}"#;
+    let text = r#"{"id":7,"total":1999.90,"meta":{"b":1.0,"a":[2e0]}}"#;
     let invoice: Invoice = jstrict::from_str(text)?;
     assert_eq!(jstrict::to_string(&invoice)?, text);
 
-    let error = jstrict::from_str::<Invoice>(r#"{"id": "7"}"#).map(|invoice| invoice.id).unwrap_err();
-    assert_eq!(error.to_string(), "expected u32, found a string at line 1, column 8");
+    let error = jstrict::from_str::<Invoice>(r#"{"id": "7"}"#);
+    assert_eq!(
+        error.err().unwrap().to_string(),
+        "expected u32, found a string at line 1, column 8"
+    );
     Ok(())
 }
 ```
 
-Use `from_value` to read a type out of a `Document`, for example when the type borrows its strings or when you want `ParseOptions` to check the text first.
+`from_value` reads a type from a `Document`. Use it if the type borrows its strings, or if you want `ParseOptions` to check the text first.
 
-Stick to the functions of `jstrict` for types like this one, because `serde_json` rounds a decimal before `jstrict` ever sees it. If another library makes that call for you, see [Going to and from `serde_json`](#going-to-and-from-serde_json). The rules for `flatten` and untagged enums are in the docs of [`from_value`](https://docs.rs/jstrict/latest/jstrict/fn.from_value.html), and the ones for other formats are in the docs of [`Value`](https://docs.rs/jstrict/latest/jstrict/enum.Value.html).
+Types can be nested 128 levels deep through serde. If you write a `TryFrom<ValueRef<'_>>` for a type that contains itself, set a limit with `max_depth`. Parsing, comparing and writing a value have no limit on depth.
 
-### Signing
+### Sign or hash
 
-`canonical::to_string` gives you the same text for every spelling of the same JSON. **It rounds any number with more digits than a double can hold,** because RFC 8785 writes all numbers as doubles. Two documents with different long numbers can then end up with the same signature, so check for such numbers first.
+`canonical::to_string` writes the form of RFC 8785, which is the same for every spelling of the same JSON. The RFC treats every number as a double, so a number with more digits is rounded. Two documents that differ only in such a number can then have the same signature, so check for such numbers before you sign. A duplicate key is an error, and so is a number past the range of a double.
 
 ```rust
 use jstrict::{Document, Error, canonical};
 
 fn main() -> Result<(), Error> {
     let doc = Document::parse(r#"{ "total": 1.50, "id": 7.0 }"#)?;
-    assert!(doc.walk().filter_map(|value| value.as_number()).all(|number| number.to_f64().is_some()));
+
+    let mut numbers = doc.walk().filter_map(|value| value.as_number());
+    assert!(numbers.all(|number| number.to_f64().is_some()));
+
     assert_eq!(canonical::to_string(&doc)?, r#"{"id":7,"total":1.5}"#);
     Ok(())
 }
 ```
 
-`walk` goes through a value and everything inside it, in the order of the text and without recursion. Its `path` is the JSON Pointer to the value it returned last.
+`walk` visits a value and everything in it, in the order of the text.
 
-There are ten complete programs in [examples](examples/). [read_config](examples/read_config.rs) prints the line with the mistake and puts a mark under it, [canonical_form](examples/canonical_form.rs) hashes a document and refuses to round, and [duplicate_keys](examples/duplicate_keys.rs) goes through a whole document. Run any of them with `cargo run --example <name> --features serde`.
+### Use it beside `serde_json`
 
-[examples/axum](examples/axum/) is a small axum service. Its `Json` extractor keeps every digit, limits what a client can send, and answers a bad request with the JSON Pointer of the field that's wrong. Start it with `cargo run --package jstrict-example-axum`.
+Types with a `Value` or `NumberBuf` field also work with other serde formats that describe themselves, such as [`serde_json`](https://crates.io/crates/serde_json). But a text format can round a decimal before `jstrict` sees it. So `jstrict` returns an error for a decimal from such a format, because digits may be missing. The same happens in a web framework that reads bodies with `serde_json`. Take the bytes of the body instead, as the [service for `axum`](examples/axum/src/json.rs) does.
 
-## Features
+Read such a type with `jstrict::from_str`, or with `from_slice` if you have bytes. A type that borrows its strings needs `from_value`. Write it with `jstrict::to_string`.
 
-Only `std` is on by default. Without it the crate still parses, edits, compares and writes JSON, but it always needs an allocator. Turning on a feature never changes what the rest of the code does.
+`serde_json::to_value(&value)` converts a `Value` into a `serde_json::Value`, and `Value::parse(other.to_string())` converts it back. With the default features of `serde_json`, the first step loses duplicate keys, the order of members and the spelling of numbers. A number that `serde_json` can't hold is an error.
 
-| Feature | Default | What you get |
-|---|---|---|
-| `std` | yes | Everything that needs the standard library, such as `write_to` and `to_writer` for an `io::Write` |
-| `serde` | no | `Serialize` and `Deserialize` for the crate's types, and `from_str`, `from_value`, `to_string`, `to_vec`, `to_writer` and the other functions for your own types. Needs serde 1.0.230 or later |
+Most types get the same result from both crates. These are the differences you are most likely to see.
 
-`jstrict` needs Rust 1.89.0 or later. If that goes up, it's in a minor release and never in a patch. You don't need a C compiler. To build without SIMD, set `RUSTFLAGS="--cfg jstrict_scalar"`.
+- An integer type also accepts `1.0` and `1e3` in `jstrict`, because their value is an integer.
+- `jstrict` returns an error for NaN and infinity, and `serde_json` writes `null`.
+- `jstrict` writes the float `1.0` as `1`, as JavaScript does.
+- An `f64` is the nearest float in `jstrict`. With `serde_json`, the last bit can differ unless you turn on its feature `float_roundtrip`.
 
-## Correctness
+Where serde uses its [buffer](#read-and-write-your-own-types), `jstrict` is stricter. An integer type refuses `1.0` there, and an `f64` refuses a number that it can't hold exactly.
 
-- No text makes it panic, however deeply it's nested. Where a wrong argument can cause a panic, such as an index past the end, the docs of that method say so.
-- Every operation takes time and memory linear in its input and output, whatever the input is. There are two exceptions: sorting, and indented output, which also grows with the depth of the value.
-- What the parser accepts is checked against a slow parser that follows the grammar of RFC 8259 rule by rule. The two are compared on every text of up to five bytes drawn from a set of 20, on generated texts, and under a fuzzer.
-- The conformance tests come from JSONTestSuite, the RFC 8785 data, the JSON tests of test262, the JSON Schema and JSON Patch suites, and the test files of other parsers.
-- `unsafe` is denied except in the SIMD code, in the parser core, and where text that was just checked or written is turned into a `str` without checking it again. Each block says why it's sound. Miri runs the unit tests, and every SIMD kernel is tested against the portable code.
-- CI runs the tests on x86_64, AArch64, i686 and big-endian s390x, and on Linux, macOS and Windows.
-- Everything 1.x promises to keep has a test in [tests/frozen](tests/frozen/), and CI fails if one of those tests changes. See [Stability](#stability) for what that covers.
+### Complete examples
 
-## Scope
+Each of these programs answers one question and points out a mistake that is easy to make. The command `cargo run --all-features --example read_config` runs the first one.
 
-`jstrict` reads one JSON value from a text in memory, up to 4 GiB. It doesn't read streams, several values in one text, or JSON with comments.
+- [Show the line with the mistake in a configuration file](examples/read_config.rs)
+- [Read a request without serde, and tell a 400 from a 422](examples/read_fields.rs)
+- [Change a setting and leave the rest of a file alone](examples/change_value.rs)
+- [Read amounts without losing a digit](examples/exact_numbers.rs)
+- [Find duplicate keys at every depth](examples/duplicate_keys.rs)
+- [Hash JSON so that the spelling doesn't matter](examples/canonical_form.rs)
+- [Find every link in JSON of any shape](examples/walk_document.rs)
+- [Pass on parts of a message without describing them](examples/own_types.rs)
 
-It refuses one thing that the grammar allows: an escape for half of a surrogate pair, such as `"\uD800"`. A Rust string can't hold that.
+There is also a small [service for `axum`](examples/axum/) that answers a bad request with the path to the mistake.
 
-Types that go through serde can be 128 levels deep. Nothing else has a depth limit. If you write a `TryFrom<ValueRef<'_>>` for a type that contains itself, it calls itself once per level, so set a limit with `max_depth`.
+## Where it fits
 
-Parsed JSON takes more memory than its text. A 79-byte text takes about 470 bytes as a `Value` and 540 as a `Document`. 200 kB of `[0,0,0,...]` takes 2 MB as a `Document`, and up to 5.2 MB as a `Value`. So if a text comes from outside, limit its length before you parse it, and the number of values with `max_values`.
+`jstrict` is a good fit in these cases.
 
-On `wasm32-unknown-unknown` and on targets without an operating system, the hash for large objects has no random seed. Someone who controls the keys can make lookups slow there.
+- You pass on, store or edit JSON that others wrote, and no member and no digit may get lost. `serde_json` has features that keep the order of members and all digits, but it keeps only the last of two duplicate keys.
+- You check the content of a file after you have parsed it, and want to say where the wrong value is. A `Document` still knows the line and column of every value.
+- You build another standard on top of JSON, and need to know about duplicate keys or compare numbers by their value.
+- You read or compare a lot of JSON without describing it in types. Take 100 million of the sensor documents under [Benchmarks](#benchmarks). One core reads them and uses every value in about five minutes with `jstrict`, and in about 19 minutes with `serde_json`.
+
+Something else is a better fit in these cases.
+
+- You only read and write your own types, and don't need exact decimals. [`serde_json`](https://crates.io/crates/serde_json) works with more crates, and it can read from an `io::Read`. `jstrict` needs the whole text in memory. You also won't notice the difference in speed in a server with a thousand small requests a second.
+- You need a few fields of a large text. [`sonic-rs`](https://crates.io/crates/sonic-rs) finds a field by its path and doesn't read the rest. It expects valid JSON, so it can miss a mistake. A `Reader` can stop early too, but it checks everything before the field.
+- Your files have comments or trailing commas. Use [`jsonc-parser`](https://crates.io/crates/jsonc-parser) for JSON with comments, or [`json5`](https://crates.io/crates/json5) for JSON5.
+- You read a text of 4&nbsp;GiB or more. `jstrict` refuses it.
 
 ## Comparison
 
-This is what each crate does with its default features when you read into its own `Value`. The versions are `serde_json` 1.0.157, `sonic-rs` 0.5.12 and `simd-json` 0.19.0.
+This is what each crate does with its default features when it reads a text into its own `Value`. The versions are `serde_json` 1.0.157, `sonic-rs` 0.5.12 and [`simd-json`](https://crates.io/crates/simd-json) 0.19.0.
 
 | | `jstrict` | `serde_json` | `sonic-rs` | `simd-json` |
 |---|---|---|---|---|
-| Duplicate keys | keeps every member | keeps the last one | keeps every member | keeps every member up to 32, else the last one |
-| Member order | kept | sorted by key, or kept with `preserve_order` | kept | kept up to 32 members |
+| Duplicate keys | keeps all | keeps the last one | keeps all | keeps all in an object of up to 32 members, else the last one |
+| Order of members | kept | sorted by key, or kept with `preserve_order` | kept | kept in an object of up to 32 members |
 | `1.50` and `1e2` | as written | `1.5` and `100.0` | `1.5` and `100.0` | `1.5` and `100.0` |
-| A decimal with more digits than an `f64` | every digit | rounded, or every digit with `arbitrary_precision` | rounded, or every digit in a `RawNumber` | rounded |
-| An integer past 64 bits | every digit | rounded | rounded | an error |
+| More digits than an `f64` has | kept | rounded, or kept with `arbitrary_precision` | rounded, or kept in a `RawNumber` | rounded |
+| An integer past 64 bits | kept | rounded | rounded | an error |
 | `1` and `1.0` | equal | different | different | different |
-| Location of a value | line and column in a `Document` | none | none | none |
-| Nesting depth | no limit, or `max_depth` | 127 | 254 | 1,024 |
-| Several values in one text | an error | can be read | can be read | an error |
+| Location of a value | line and column in a `Document` | only in errors | only in errors | only in errors |
+| Depth | no limit, or `max_depth` | 127, or no limit with `unbounded_depth` | 254 | 1,024, or what you set in `Buffers` |
+| Several values in one text | an error | an error, or read by `StreamDeserializer` | an error, or read by `StreamDeserializer` | an error |
 
-You're better off with another crate in these cases:
+## Standards
 
-- You only read and write your own types, and you don't need exact decimals or duplicate keys. [`serde_json`](https://crates.io/crates/serde_json) works with more crates, and it can read from an `io::Read`.
-- You need a few fields out of a large text. [`sonic-rs`](https://crates.io/crates/sonic-rs) finds a field by its path and skips the rest, while `jstrict` always reads the whole text.
+| Standard | What `jstrict` covers |
+|---|---|
+| [RFC&nbsp;8259](https://www.rfc-editor.org/rfc/rfc8259) | The grammar of JSON, which is the same as in ECMA-404 |
+| [RFC&nbsp;8785](https://www.rfc-editor.org/rfc/rfc8785) | Canonical output for signatures and hashes |
+| [RFC&nbsp;6901](https://www.rfc-editor.org/rfc/rfc6901) | JSON Pointer, for lookups and for the path of an error |
+| [RFC&nbsp;7396](https://www.rfc-editor.org/rfc/rfc7396) | JSON Merge Patch |
+| [RFC&nbsp;6902](https://www.rfc-editor.org/rfc/rfc6902#section-4.6) | When two values are equal. The patches themselves aren't implemented |
+| [ECMA-262](https://tc39.es/ecma262/#sec-numeric-types-number-tostring) | How a float is written, except for negative zero |
 
-### Going to and from `serde_json`
+`canonical` has the output of RFC 8785, and `Location::path_in` returns the path of an error. Lookups, merge patches and comparisons are methods of `Value`, and most of them also of `Document` and `ValueRef`.
 
-A type with a `Value` or `NumberBuf` field works with every serde format, but `serde_json` rounds a decimal before `jstrict` sees it, and `jstrict` refuses a number that may have been rounded. So if your web framework reads bodies through `serde_json`, it fails at the first decimal in such a field. Take the raw bytes of the body and use these instead, as the [axum example](examples/axum/src/json.rs) does:
+`jstrict` refuses two things that the grammar of RFC 8259 allows. One is an escape for half of a surrogate pair, such as `"\ud800"`, because a Rust string can't hold it. The other is a text of 4&nbsp;GiB or more.
 
-| Call | Fails on | Use instead |
-|---|---|---|
-| `serde_json::from_str::<T>(text)` | every decimal in such a field, even `1.5` | `jstrict::from_str`, or `from_slice` for bytes |
-| `serde_json::to_string(&t)` | a number in such a field that no `f64` or integer type can represent | `jstrict::to_string` |
+RFC 8259 leaves some questions open, and parsers answer them differently. The [details for each standard](docs/standards.md) show what `jstrict` does with unusual input, and which section decides it.
 
-To get a `serde_json::Value`, call `serde_json::to_value(&value)?`. You lose duplicate keys and the spelling of numbers, and a number it can't hold is an error. `Value::parse(other.to_string())?` goes the other way. If you want to keep the whole text inside a `serde_json` type, use `serde_json::value::RawValue::from_string(value.to_string())`.
+## Features
 
-Most types come out the same with both crates. These are the differences you're most likely to run into:
+| Feature | What it adds |
+|---|---|
+| `std` | Writing to an `io::Write`, and reading an object into a `HashMap` |
+| `serde` | `Serialize` and `Deserialize` for the types of the crate, and `from_str`, `to_string` and the like for your own |
 
-- Integer types accept `1.0` and `1e3` in `jstrict`, because it looks at the value of a number and not at its spelling.
-- NaN and the infinities are errors in `jstrict`. `serde_json` writes them as `null`.
-- Floats are written the way ECMAScript does it, so `1.0` becomes `1` and `1e16` becomes `10000000000000000`.
-- To read a type that borrows its strings, use `from_value(&document)`. That works even when a string has an escape in it.
+`std` is on by default. With default features off, `jstrict` still needs an allocator, and the rest of the crate works the same. No build needs a C compiler. The `serde` feature needs serde 1.0.230 or later.
+
+Objects with many members have a hash table for lookups. Its seed is random, so it is hard to choose keys that make lookups slow. On `wasm32-unknown-unknown`, and without `std` on systems where a program always has the same addresses, the seed is the same in every run. Somebody who chooses the keys can slow down lookups there, so limit the length of a text from outside.
 
 ## Stability
 
-`jstrict` follows [Semantic Versioning](https://semver.org), and 1.x is meant to last. A minor release can add items, options and variants of `#[non_exhaustive]` enums, and it can start accepting something that used to be an error.
+`jstrict` follows [Semantic Versioning](https://semver.org). It needs Rust 1.89.0 or later, and I only raise that in a minor release.
 
-Don't rely on the wording of an error message or of `Debug` output, on the value of a hash, on the size of a type in memory, or on how long something takes. Any release can change those. What does hold is that an error never shows the contents of a string, apart from the name of an enum variant and whatever your own code puts into it.
+A minor release can also add items and options, and it can accept something that was an error before. Invalid JSON stays an error. The behaviour that 1.x keeps has tests in [`tests/frozen`](tests/frozen/), and CI checks that none of them changes from one release to the next.
 
-## Documentation
+Any release can change the wording of an error message, the `Debug` output, the value of a hash, the size of a type in memory, and how long something takes.
 
-The API reference is on [docs.rs](https://docs.rs/jstrict). If you want to contribute, the [contributing guide](CONTRIBUTING.md) covers the setup and the checks that a pull request has to pass.
+## Correctness
+
+`jstrict` is tested with more than a thousand conformance cases, among them those of JSONTestSuite, JSON Schema and test262. The tests also read more than 8,000 other JSON files, most of them from real projects. The sources are in the [list of test data](tests/data/sources.md) and in the [script that downloads the larger ones](tests/corpus/fetch.sh).
+
+- A slow parser follows the grammar of RFC 8259 rule by rule. The fast one is compared with it on every text of up to five bytes that 20 different bytes can form, on generated texts, and by fuzzing.
+- Every SIMD version is tested against the portable code.
+- The tests run on Linux, macOS and Windows, and on x86-64, AArch64, i686 and big-endian s390x.
+- `unsafe` is denied by default. It is allowed in the SIMD code, in the parser, in the storage of documents and values and the references to them, and for text that has already been checked. Miri runs the unit tests.
+- No text makes `jstrict` panic or overflow the stack. If a text is twice as long, an operation takes about twice as long, except for sorting and indenting.
+
+## Benchmarks
+
+I measured these times on an Intel Core i9-9980HK at 2.4&nbsp;GHz. Lower is better. The tweets are `twitter.json`, a file of 632&nbsp;kB that many JSON benchmarks use. The sensor documents are generated. Each has 1.3&nbsp;kB and a few measurements.
+
+<!-- table: short Read_and_use_every_value read_use:twitter read_use:sensor -->
+
+| Read and use every value | Tweets | A sensor |
+|---|--:|--:|
+| **`jstrict`** | **642&nbsp;µs** | **2,887&nbsp;ns** |
+| `simd-json` 0.19.0 | 922&nbsp;µs | 3,929&nbsp;ns |
+| `sonic-rs` 0.5.12 | 1,864&nbsp;µs | 4,331&nbsp;ns |
+| `serde_json` 1.0.157 | 4,432&nbsp;µs | 11,640&nbsp;ns |
+
+<!-- /table -->
+
+<!-- table: short Read_into_a_struct read_type:twitter read_type:sensor -->
+
+| Read into a struct | Tweets | A sensor |
+|---|--:|--:|
+| **`jstrict`** | **958&nbsp;µs** | **3,711&nbsp;ns** |
+| `simd-json` 0.19.0 | 1,177&nbsp;µs | 5,084&nbsp;ns |
+| `sonic-rs` 0.5.12 | 1,774&nbsp;µs | 4,626&nbsp;ns |
+| `serde_json` 1.0.157 | 2,306&nbsp;µs | 6,720&nbsp;ns |
+
+<!-- /table -->
+
+<!-- table: short Write_a_value write_value:twitter write_value:sensor -->
+
+| Write a value | Tweets | A sensor |
+|---|--:|--:|
+| **`jstrict`** | **272&nbsp;µs** | **1,238&nbsp;ns** |
+| `sonic-rs` 0.5.12 | 569&nbsp;µs | 3,529&nbsp;ns |
+| `serde_json` 1.0.157 | 894&nbsp;µs | 3,645&nbsp;ns |
+| `simd-json` 0.19.0 | 949&nbsp;µs | 4,493&nbsp;ns |
+
+<!-- /table -->
+
+<!-- table: short Compare_two_values equal:twitter equal:sensor -->
+
+| Compare two values | Tweets | A sensor |
+|---|--:|--:|
+| **`jstrict`** | **143&nbsp;µs** | **1,035&nbsp;ns** |
+| `serde_json` 1.0.157 | 464&nbsp;µs | 2,188&nbsp;ns |
+| `simd-json` 0.19.0 | 609&nbsp;µs | 1,705&nbsp;ns |
+| `sonic-rs` 0.5.12 | 3,172&nbsp;µs | 6,025&nbsp;ns |
+
+<!-- /table -->
+
+`jstrict` keeps a number as text and converts it when you ask for it. The other crates convert it while they read, unless you turn on a feature or pick a type that keeps the text. So the first table measures reading a text and then using every value in it.
+
+On an Apple M3 Max, `jstrict` also has the lowest time in each of these columns. Other crates can be faster with texts of a few bytes, with strings that have escapes and with lists of decimals. They also read some texts faster into a tree that you can change.
+
+Some libraries for C and C++ are faster than `jstrict` in places. On the i9, the faster of [simdjson](https://github.com/simdjson/simdjson) 5.6.0 and [yyjson](https://github.com/ibireme/yyjson) 0.13.0 takes 10% to 20% less time to read these two inputs and use every value. To read them into your own types, the faster of simdjson and [glaze](https://github.com/stephenberry/glaze) 9.1.0 takes about a quarter less.
+
+All of these crates are quick, and even the slowest one here reads a thousand sensor documents in about 12&nbsp;ms. The difference matters if you process a lot of JSON.
+
+The [full benchmark results](docs/benchmarks.md) cover both CPUs, libraries for C and C++, more documents and the cases where others are faster. The program behind these tables isn't published yet.
+
+### What makes it fast
+
+Most strings in JSON are short. In `twitter.json`, two thirds of all keys and strings have 16 bytes or fewer, and in the sensor documents nine out of ten do. Less than 2% have an escape. `jstrict` is built for that kind of text first.
+
+- `jstrict` tests 8 or 16 bytes of a string at once, and 64 at a time in a long one. For most strings, one or two such steps find the end and show that there is no escape.
+- In an indented text, the next line usually starts in the same column as the last one. `jstrict` looks there first for whatever comes next, and checks afterwards that only whitespace came before it.
+- `jstrict` puts everything in a parsed `Value` into a few large pieces of memory. That takes few allocations, and dropping it doesn't visit the values in it.
+- On x86-64, `jstrict` checks once whether the CPU has AVX2, and then uses it to read a text into a `Document` or a `Value`. With short strings that gains little, as the [times for older CPUs](docs/benchmarks.md#older-x86-cpus) show. On targets other than x86-64 and AArch64, it works with 8 bytes at a time.
+
+The [design of the SIMD code](docs/simd.md) describes this in more detail, and also what didn't work.
 
 ## Community
 
-Bugs and feature requests go in [issues](https://github.com/mskvarc/jstrict/issues), questions in [discussions](https://github.com/mskvarc/jstrict/discussions). Please report vulnerabilities privately, as described in the [security policy](SECURITY.md). Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+- Ask questions in [discussions](https://github.com/mskvarc/jstrict/discussions).
+- Report bugs and suggest features in [issues](https://github.com/mskvarc/jstrict/issues). If something is slower than it should be, that belongs there too.
+- [Contributing](CONTRIBUTING.md) covers the setup and the checks that a pull request has to pass.
+- Please report security problems privately, as the [security policy](SECURITY.md) explains.
+
+Everyone here follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Licence
 
 Licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE.md) or the [MIT licence](LICENSE-MIT.md), at your option.
 
-The [axum example](examples/axum/) is under [MIT No Attribution](examples/axum/LICENSE.md) instead, so you can copy it into your own service without keeping a notice.
+The [service for `axum`](examples/axum/) is under [MIT No Attribution](examples/axum/LICENSE.md) instead, so you can copy it into your own project without a notice.
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.

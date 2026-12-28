@@ -81,7 +81,7 @@ jobs:
       - run: cargo clippy --all-targets --all-features --locked -- -D warnings
       - name: Install nightly
         run: rustup toolchain install "$NIGHTLY" --profile minimal
-      - run: cargo "+$NIGHTLY" doc --no-deps --all-features --locked
+      - run: cargo "+$NIGHTLY" doc --no-deps --all-features --locked -Zunstable-options -Zrustdoc-scrape-examples
         env:
           RUSTDOCFLAGS: -D warnings --cfg docsrs
       - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2
