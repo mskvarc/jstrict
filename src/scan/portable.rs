@@ -35,15 +35,15 @@ impl StringScan for Portable {
     }
 
     #[inline]
-    fn stop_in_32(self, block: &[u8; 32]) -> Option<usize> {
-        let ([low, high], []) = block.as_chunks::<16>() else { return Some(0) };
-        stop_in_block(low).or_else(|| stop_in_block(high).map(|position| 16 + position))
+    fn stop_in_64(self, block: &[u8; 64]) -> Option<usize> {
+        let (blocks, _) = block.as_chunks::<16>();
+        let mut starts = blocks.iter().zip([0, 16, 32, 48]);
+        starts.find_map(|(block, start)| stop_in_block(block).map(|position| start + position))
     }
 
     #[inline]
-    fn stop_in_64(self, block: &[u8; 64]) -> Option<usize> {
-        let ([low, high], []) = block.as_chunks::<32>() else { return Some(0) };
-        self.stop_in_32(low).or_else(|| self.stop_in_32(high).map(|position| 32 + position))
+    fn is_plain(self, block: &[u8; 64]) -> bool {
+        self.stop_in_64(block).is_none()
     }
 }
 

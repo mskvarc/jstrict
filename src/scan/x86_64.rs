@@ -69,13 +69,13 @@ impl StringScan for Sse2 {
     }
 
     #[inline]
-    fn stop_in_32(self, block: &[u8; 32]) -> Option<usize> {
-        sse2::stop_in_32(block)
+    fn stop_in_64(self, block: &[u8; 64]) -> Option<usize> {
+        sse2::stop_in_64(block)
     }
 
     #[inline]
-    fn stop_in_64(self, block: &[u8; 64]) -> Option<usize> {
-        sse2::stop_in_64(block)
+    fn is_plain(self, block: &[u8; 64]) -> bool {
+        sse2::is_plain(block)
     }
 }
 
@@ -93,22 +93,17 @@ impl StringScan for Avx2 {
 
     #[expect(unsafe_code, reason = "a function for a feature is only safe to call where the CPU has it")]
     #[inline]
-    fn stop_in_32(self, block: &[u8; 32]) -> Option<usize> {
+    fn stop_in_64(self, block: &[u8; 64]) -> Option<usize> {
         // SAFETY: an `Avx2` only exists where the CPU has these instructions.
-        let marks = unsafe { avx2::marks_in_32(block) };
+        let marks = unsafe { avx2::marks_in_64(in_two(block)) };
         (marks != 0).then(|| marks.trailing_zeros() as usize)
     }
 
     #[expect(unsafe_code, reason = "a function for a feature is only safe to call where the CPU has it")]
     #[inline]
-    fn stop_in_64(self, block: &[u8; 64]) -> Option<usize> {
-        let ([low, high], []) = block.as_chunks::<32>() else { return Some(0) };
+    fn is_plain(self, block: &[u8; 64]) -> bool {
         // SAFETY: an `Avx2` only exists where the CPU has these instructions.
-        let low = unsafe { avx2::marks_in_32(low) };
-        // SAFETY: an `Avx2` only exists where the CPU has these instructions.
-        let high = unsafe { avx2::marks_in_32(high) };
-        let marks = u64::from(low) | u64::from(high) << 32;
-        (marks != 0).then(|| marks.trailing_zeros() as usize)
+        !unsafe { avx2::has_stop(in_two(block)) }
     }
 }
 
@@ -125,10 +120,15 @@ impl StructureScan for Avx2 {
     #[expect(unsafe_code, reason = "a function for a feature is only safe to call where the CPU has it")]
     #[inline]
     fn marks_in_64(self, block: &[u8; 64]) -> Marks {
-        const NOTHING: &[[u8; 32]; 2] = &[[0; 32]; 2];
-        let (blocks, _) = block.as_chunks::<32>();
-        let blocks = blocks.first_chunk().unwrap_or(NOTHING);
         // SAFETY: an `Avx2` only exists where the CPU has these instructions.
-        unsafe { avx2::structure(blocks) }
+        unsafe { avx2::structure(in_two(block)) }
     }
+}
+
+/// Splits 64 bytes into two blocks.
+#[inline]
+fn in_two(block: &[u8; 64]) -> &[[u8; 32]; 2] {
+    const NOTHING: &[[u8; 32]; 2] = &[[0; 32]; 2];
+    let (blocks, _) = block.as_chunks::<32>();
+    blocks.first_chunk().unwrap_or(NOTHING)
 }

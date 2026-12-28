@@ -56,24 +56,26 @@ impl<'a> Place<'a> {
         }
     }
 
-    /// Like [`Place::string_end`], starting after the first few bytes. Most strings end soon after them, so the first
-    /// step is shorter than the others.
+    /// Like [`Place::string_end`], starting after the first few bytes. Most strings end in the next 64, and where in them
+    /// is hard to predict, so the first step finds the end without a jump on it. The others only look for a stop.
     #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
     #[inline(always)]
     fn long_string_end<L: Level>(self, level: L) -> Place<'a> {
-        if let Some(stop) = level.stop_in_32(self.read()) {
+        if let Some(stop) = level.stop_in_64(self.read()) {
             // SAFETY: `StringScan` promises that no byte before the stop is zero, so all of them are in the text.
             return unsafe { self.add(stop) };
         }
-        // SAFETY: `StringScan` has just promised that none of the 32 bytes is zero, so all of them are in the text.
-        let mut place = unsafe { self.add(32) };
+        // SAFETY: `StringScan` has just promised that none of the 64 bytes is zero, so all of them are in the text.
+        let mut place = unsafe { self.add(64) };
         loop {
-            match level.stop_in_64(place.read()) {
-                // SAFETY: `StringScan` promises that none of the 64 bytes is zero, so all of them are in the text.
-                None => place = unsafe { place.add(64) },
+            if !level.is_plain(place.read())
+                && let Some(stop) = level.stop_in_64(place.read())
+            {
                 // SAFETY: `StringScan` promises that no byte before the stop is zero, so all of them are in the text.
-                Some(stop) => return unsafe { place.add(stop) },
+                return unsafe { place.add(stop) };
             }
+            // SAFETY: one of the two has just promised that none of the 64 bytes is zero, so all of them are in the text.
+            place = unsafe { place.add(64) };
         }
     }
 

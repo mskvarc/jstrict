@@ -42,7 +42,7 @@ fn stops_of(block: &[u8]) -> Vec<usize> {
     (0..block.len()).filter(|&position| stops_a_string(block[position])).collect()
 }
 
-/// Finds the first stop in 64 bytes, and in each half and quarter of them, at the level that it runs at.
+/// Finds the first stop in 64 bytes, and in each quarter of them, at the level that it runs at.
 #[derive(Clone, Copy)]
 struct FirstStop([u8; 64]);
 
@@ -52,9 +52,7 @@ impl Task for FirstStop {
     fn at<L: Level>(self, level: L) {
         let FirstStop(block) = self;
         assert_eq!(level.stop_in_64(&block), stops_of(&block).first().copied(), "{block:x?}");
-        for half in block.as_chunks::<32>().0 {
-            assert_eq!(level.stop_in_32(half), stops_of(half).first().copied(), "{half:x?}");
-        }
+        assert_eq!(level.is_plain(&block), stops_of(&block).is_empty(), "{block:x?}");
         for quarter in block.as_chunks::<16>().0 {
             assert_eq!(level.stop_in_16(quarter), stops_of(quarter).first().copied(), "{quarter:x?}");
         }

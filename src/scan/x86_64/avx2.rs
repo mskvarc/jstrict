@@ -49,6 +49,29 @@ pub(super) fn marks_in_32(block: &[u8; 32]) -> u32 {
     _mm256_movemask_epi8(_mm256_or_si256(quote_or_control, solidus)).cast_unsigned()
 }
 
+/// Like [`marks_in_16`], for 64 bytes.
+#[inline]
+#[target_feature(enable = "avx2")]
+pub(super) fn marks_in_64(blocks: &[[u8; 32]; 2]) -> u64 {
+    let [low, high] = blocks.each_ref().map(|block| u64::from(marks_in_32(block)));
+    low | high << 32
+}
+
+/// Whether one of the 64 bytes can't be in a string as it is.
+///
+/// Take a byte from each block, and flip the bit 0x02 of both. One of them is a quotation mark or a control character
+/// exactly when the smaller result is at most 0x20. So a single comparison covers these in both blocks.
+#[inline]
+#[target_feature(enable = "avx2")]
+pub(super) fn has_stop(blocks: &[[u8; 32]; 2]) -> bool {
+    let bytes = blocks.each_ref().map(|block| load(block));
+    let [low, high] = bytes.map(|bytes| _mm256_xor_si256(bytes, _mm256_set1_epi8(0x02)));
+    let least = _mm256_min_epu8(low, high);
+    let quote_or_control = _mm256_cmpeq_epi8(_mm256_min_epu8(least, _mm256_set1_epi8(0x20)), least);
+    let [low, high] = bytes.map(|bytes| _mm256_cmpeq_epi8(bytes, _mm256_set1_epi8(b'\\'.cast_signed())));
+    _mm256_movemask_epi8(_mm256_or_si256(quote_or_control, _mm256_or_si256(low, high))) != 0
+}
+
 /// Marks the bytes of the two blocks that [`Marks`] names.
 #[inline]
 #[target_feature(enable = "avx2")]

@@ -123,7 +123,7 @@ pub(crate) fn stop_in_block(block: &[u8; 16]) -> Option<usize> {
 /// Like [`stop_in_block`], for 32 bytes, with a single test for all of them.
 #[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
 #[inline]
-pub(crate) fn stop_in_32(block: &[u8; 32]) -> Option<usize> {
+fn stop_in_32(block: &[u8; 32]) -> Option<usize> {
     let ([low, high], []) = block.as_chunks::<16>() else { return Some(0) };
     // SAFETY: `scan` declares this module only for targets that have SSE2.
     let low = unsafe { marks(low) };
@@ -133,16 +133,19 @@ pub(crate) fn stop_in_32(block: &[u8; 32]) -> Option<usize> {
     (marks != 0).then(|| marks.trailing_zeros() as usize)
 }
 
-/// Like [`stop_in_block`], for 64 bytes, with a single test for all of them.
-#[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+/// Like [`stop_in_block`], for 64 bytes, with a test for each half of them.
 #[inline]
 pub(crate) fn stop_in_64(block: &[u8; 64]) -> Option<usize> {
-    // SAFETY: `scan` declares this module only for targets that have SSE2.
-    if !unsafe { has_stop(in_four(block)) } {
-        return None;
-    }
     let ([low, high], []) = block.as_chunks::<32>() else { return Some(0) };
     stop_in_32(low).or_else(|| stop_in_32(high).map(|position| 32 + position))
+}
+
+/// Whether [`stop_in_64`] finds nothing in a block, which takes fewer steps.
+#[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+#[inline]
+pub(crate) fn is_plain(block: &[u8; 64]) -> bool {
+    // SAFETY: `scan` declares this module only for targets that have SSE2.
+    !unsafe { has_stop(in_four(block)) }
 }
 
 /// Returns the positions in `block` of all the bytes of which [`stop_in_block`] finds the first.

@@ -27,6 +27,7 @@ use core::arch::aarch64::{
     vgetq_lane_u64,
     vld1q_u8,
     vmaxvq_u8,
+    vminq_u8,
     vmulq_u8,
     vmulq_u16,
     vmulq_u32,
@@ -69,17 +70,17 @@ impl StringScan for Neon {
     }
 
     #[inline]
-    fn stop_in_32(self, block: &[u8; 32]) -> Option<usize> {
-        let ([low, high], []) = block.as_chunks::<16>() else { return Some(0) };
-        stop_in_block(low).or_else(|| stop_in_block(high).map(|position| 16 + position))
+    fn stop_in_64(self, block: &[u8; 64]) -> Option<usize> {
+        let (blocks, _) = block.as_chunks::<16>();
+        let mut starts = blocks.iter().zip([0, 16, 32, 48]);
+        starts.find_map(|(block, start)| stop_in_block(block).map(|position| start + position))
     }
 
     #[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
     #[inline]
-    fn stop_in_64(self, block: &[u8; 64]) -> Option<usize> {
+    fn is_plain(self, block: &[u8; 64]) -> bool {
         // SAFETY: `scan` declares this module only for targets that have NEON.
-        let marks = unsafe { marks_in_64(in_four(block)) };
-        (marks != 0).then(|| marks.trailing_zeros() as usize)
+        !unsafe { has_stop(in_four(block)) }
     }
 }
 
@@ -210,11 +211,19 @@ fn marks(block: &[u8; 16]) -> u64 {
     narrow(flags(block))
 }
 
-/// Marks each byte of the four blocks that can't be in a string as it is.
+/// Whether one of the 64 bytes can't be in a string as it is.
+///
+/// Take four bytes, one from each block, and flip the bit 0x02 of each. One of them is a quotation mark or a control
+/// character exactly when the smallest result is at most 0x20. So a single comparison covers these in all four blocks.
 #[inline]
 #[target_feature(enable = "neon")]
-fn marks_in_64(blocks: &[[u8; 16]; 4]) -> u64 {
-    gathered(blocks.each_ref().map(|block| flags(block)))
+fn has_stop(blocks: &[[u8; 16]; 4]) -> bool {
+    let bytes = blocks.each_ref().map(|block| load(block));
+    let [first, second, third, fourth] = bytes.map(|bytes| veorq_u8(bytes, vdupq_n_u8(0x02)));
+    let least = vminq_u8(vminq_u8(first, second), vminq_u8(third, fourth));
+    let [first, second, third, fourth] = bytes.map(|bytes| vceqq_u8(bytes, vdupq_n_u8(b'\\')));
+    let solidus = vorrq_u8(vorrq_u8(first, second), vorrq_u8(third, fourth));
+    vmaxvq_u8(vorrq_u8(vcleq_u8(least, vdupq_n_u8(0x20)), solidus)) != 0
 }
 
 /// Marks the bytes of the four blocks that [`Marks`] names.

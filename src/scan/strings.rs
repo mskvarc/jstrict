@@ -15,8 +15,11 @@ pub(crate) trait StringScan: Copy {
     fn stop_in_16(self, block: &[u8; 16]) -> Option<usize>;
 
     /// Returns the position of the first stop in `block`, or `None` if there isn't one.
-    fn stop_in_32(self, block: &[u8; 32]) -> Option<usize>;
-
-    /// Returns the position of the first stop in `block`, or `None` if there isn't one.
+    ///
+    /// With wide vectors it looks at the whole block before it answers, because a jump on a part of it is often predicted
+    /// wrong. With narrow ones that takes longer than most of these jumps.
     fn stop_in_64(self, block: &[u8; 64]) -> Option<usize>;
+
+    /// Whether there's no stop in `block`. It takes fewer steps than looking for the first one.
+    fn is_plain(self, block: &[u8; 64]) -> bool;
 }
