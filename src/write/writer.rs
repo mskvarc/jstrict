@@ -8,7 +8,7 @@ use crate::{
     value_ref::{Target, ValueRef, View},
     write::{
         buffer::{Buffer, ROOM},
-        compact_source,
+        compact_source::CompactSource,
         escape::write_quoted,
         format::{Format, Layout},
         nodes::Numbered,
@@ -31,10 +31,13 @@ pub(super) fn write(value: ValueRef<'_>, format: &Format, out: &mut dyn fmt::Wri
             Target::Value(value) => write_source(value, format, out),
             Target::Array(array) => write_container(Open::<&Value>::Array(array.iter()), format, out),
             Target::Object(object) => write_container(Open::<&Value>::Object(object.iter()), format, out),
-            Target::Node(node) if format.layout() == Layout::Compact && compact_source::is_compact(node.document().table(), node.number()) => {
-                out.write_str(value.source().ok_or(fmt::Error)?)
+            Target::Node(node) => {
+                let is_compact = format.layout() == Layout::Compact;
+                match is_compact.then(|| CompactSource::of(node)).flatten() {
+                    Some(source) => source.write(out),
+                    None => write_source(Numbered::new(node), format, out),
+                }
             }
-            Target::Node(node) => write_source(Numbered::new(node), format, out),
         },
     }
 }
