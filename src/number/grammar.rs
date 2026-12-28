@@ -20,7 +20,8 @@ pub(crate) trait Cursor: Copy {
     /// Moves to the first position from here on that isn't a digit.
     fn skip_digits(self) -> Self;
 
-    /// The same where many digits are likely.
+    /// The same where many digits are likely, and where nobody waits for the position. It takes longer to find the end of
+    /// a few of them.
     fn skip_many_digits(self) -> Self;
 }
 
@@ -43,16 +44,22 @@ pub(crate) struct Parts<C> {
 /// can't have there.
 #[inline(always)]
 pub(crate) fn end<C: Cursor>(start: C) -> Result<C, C> {
-    parts(start).map(|parts| parts.end)
+    follow(start, C::skip_digits).map(|parts| parts.end)
 }
 
 /// Returns the parts of the number that starts at `start`, or as an error the first position whose byte a number can't
 /// have there.
+#[inline(always)]
+pub(crate) fn parts<C: Cursor>(start: C) -> Result<Parts<C>, C> {
+    follow(start, C::skip_many_digits)
+}
+
+/// Goes through the number that starts at `start`, where `skip_fraction` skips the digits after the point.
 ///
 /// A number ends where nothing more can belong to it, so `01` starts with the number `0`. If the text ends inside a
 /// number, the fault is at the end of the text.
 #[inline(always)]
-pub(crate) fn parts<C: Cursor>(start: C) -> Result<Parts<C>, C> {
+fn follow<C: Cursor>(start: C, skip_fraction: impl Fn(C) -> C) -> Result<Parts<C>, C> {
     let (whole, whole_end) = whole(start)?;
     let (mut fraction, mut fraction_end) = (whole_end, whole_end);
     if whole_end.byte() == b'.' {
@@ -60,7 +67,7 @@ pub(crate) fn parts<C: Cursor>(start: C) -> Result<Parts<C>, C> {
         if !fraction.byte().is_ascii_digit() {
             return Err(fraction);
         }
-        fraction_end = fraction.skip_many_digits();
+        fraction_end = skip_fraction(fraction);
     }
     let mut end = fraction_end;
     if let b'e' | b'E' = end.byte() {
