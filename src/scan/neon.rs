@@ -204,6 +204,31 @@ pub(crate) fn stops_in_blocks(blocks: &[[u8; 16]; 4]) -> Option<[Stops<WIDTH>; 4
     marks.map(|marks| marks.map(Stops::new))
 }
 
+/// Whether one of the bytes of `block` that `mask` keeps can't be in a string as it is. A mask has all bits of a byte or
+/// none. The block has 16 to 32 bytes.
+#[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+#[inline]
+pub(crate) fn has_stop_within<const N: usize>(block: &[u8; N], mask: &[u8; N]) -> bool {
+    let (Some(ends), Some(masks)) = (ends(block), ends(mask)) else { return true };
+    // SAFETY: `scan` declares this module only for targets that have NEON.
+    unsafe { has_kept_stop(ends, masks) }
+}
+
+/// Returns the first and the last 16 bytes.
+#[inline]
+fn ends<const N: usize>(block: &[u8; N]) -> Option<[&[u8; 16]; 2]> {
+    Some([block.first_chunk()?, block.last_chunk()?])
+}
+
+/// Whether one of the bytes of the blocks that their masks keep can't be in a string as it is.
+#[inline]
+#[target_feature(enable = "neon")]
+fn has_kept_stop([first, last]: [&[u8; 16]; 2], [first_mask, last_mask]: [&[u8; 16]; 2]) -> bool {
+    let first = vandq_u8(flags(first), load(first_mask));
+    let last = vandq_u8(flags(last), load(last_mask));
+    vmaxvq_u8(vorrq_u8(first, last)) != 0
+}
+
 /// Marks each byte that can't be in a string as it is. Every byte has four bits, and the first byte has the lowest
 /// ones.
 #[inline]

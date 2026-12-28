@@ -35,11 +35,7 @@ use crate::{
     value::{Array, Object, Value},
     value_ref::{ArrayRef, Member, ObjectRef, ValueRef},
 };
-use alloc::{
-    borrow::ToOwned,
-    boxed::Box,
-    string::{String, ToString},
-};
+use alloc::{borrow::ToOwned, boxed::Box, string::String};
 use core::fmt;
 #[cfg(feature = "std")]
 use std::io;
@@ -63,7 +59,7 @@ impl<'a> ValueRef<'a> {
     )]
     #[must_use]
     pub fn to_string(&self) -> String {
-        ToString::to_string(self)
+        writer::to_text(*self, &Format::compact())
     }
 
     /// Returns the value in the layout of `format`, for `Display`.
@@ -130,7 +126,7 @@ impl Value {
     )]
     #[must_use]
     pub fn to_string(&self) -> String {
-        ToString::to_string(self)
+        writer::to_text(ValueRef::from(self), &Format::compact())
     }
 
     /// Returns the value in the layout of `format`, for `Display`.

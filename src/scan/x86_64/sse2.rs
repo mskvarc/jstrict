@@ -167,14 +167,46 @@ pub(crate) fn stops_in_blocks(blocks: &[[u8; 16]; 4]) -> Option<[Stops<WIDTH>; 4
     has_stop.then(|| blocks.each_ref().map(stops_in_block))
 }
 
+/// Whether one of the bytes of `block` that `mask` keeps can't be in a string as it is. A mask has all bits of a byte or
+/// none. The block has 16 to 32 bytes.
+#[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+#[inline]
+pub(crate) fn has_stop_within<const N: usize>(block: &[u8; N], mask: &[u8; N]) -> bool {
+    let (Some(ends), Some(masks)) = (ends(block), ends(mask)) else { return true };
+    // SAFETY: `scan` declares this module only for targets that have SSE2.
+    unsafe { has_kept_stop(ends, masks) }
+}
+
+/// Returns the first and the last 16 bytes.
+#[inline]
+fn ends<const N: usize>(block: &[u8; N]) -> Option<[&[u8; 16]; 2]> {
+    Some([block.first_chunk()?, block.last_chunk()?])
+}
+
+/// Whether one of the bytes of the blocks that their masks keep can't be in a string as it is.
+#[inline]
+#[target_feature(enable = "sse2")]
+fn has_kept_stop([first, last]: [&[u8; 16]; 2], [first_mask, last_mask]: [&[u8; 16]; 2]) -> bool {
+    let first = _mm_and_si128(flags(first), load(first_mask));
+    let last = _mm_and_si128(flags(last), load(last_mask));
+    _mm_movemask_epi8(_mm_or_si128(first, last)) != 0
+}
+
 /// Marks each byte that can't be in a string as it is. Every byte has one bit, and the first byte has the lowest one.
 #[inline]
 #[target_feature(enable = "sse2")]
 fn marks(block: &[u8; 16]) -> u32 {
+    _mm_movemask_epi8(flags(block)).cast_unsigned()
+}
+
+/// Sets all bits of each byte that can't be in a string as it is, and clears the others.
+#[inline]
+#[target_feature(enable = "sse2")]
+fn flags(block: &[u8; 16]) -> __m128i {
     let bytes = load(block);
     let quote_or_control = at_most_the_quote(turned(bytes));
     let solidus = _mm_cmpeq_epi8(bytes, _mm_set1_epi8(b'\\'.cast_signed()));
-    _mm_movemask_epi8(_mm_or_si128(quote_or_control, solidus)).cast_unsigned()
+    _mm_or_si128(quote_or_control, solidus)
 }
 
 /// Whether one of the 64 bytes can't be in a string as it is.

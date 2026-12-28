@@ -24,6 +24,11 @@ impl<T: Part, L: Length> List<T, L> {
         self.size().is_some_and(|(size, block)| block.is_large_for(size))
     }
 
+    /// Returns the number of bytes of everything in the list, or `None` if it isn't frozen.
+    pub(in crate::value) fn size_when_frozen(&self) -> Option<usize> {
+        self.size().map(|(size, _)| size)
+    }
+
     /// Guesses how many bytes a copy of the list with everything in it needs in a block.
     pub(in crate::value) fn size_of_copy(&self) -> usize {
         self.size().map_or_else(|| self.len().saturating_mul(4 * size_of::<T>()), |(size, _)| size)

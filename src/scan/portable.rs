@@ -125,6 +125,18 @@ pub(crate) fn stops_in_blocks(blocks: &[[u8; 16]; 4]) -> Option<[Stops<WIDTH>; 4
     (all != 0).then(|| words.map(|words| gathered(words.map(marks))))
 }
 
+/// Whether one of the bytes of `block` that `mask` keeps can't be in a string as it is. A mask has all bits of a byte or
+/// none. The block has 16 to 32 bytes.
+#[inline]
+pub(crate) fn has_stop_within<const N: usize>(block: &[u8; N], mask: &[u8; N]) -> bool {
+    let kept = |block: Option<&[u8; 16]>, mask: Option<&[u8; 16]>| {
+        let (Some(block), Some(mask)) = (block, mask) else { return true };
+        let (block, mask) = (words(block), words(mask).map(u64::from_le_bytes));
+        block.into_iter().zip(mask).any(|(word, mask)| marks(word) & mask != 0)
+    };
+    kept(block.first_chunk(), mask.first_chunk()) || kept(block.last_chunk(), mask.last_chunk())
+}
+
 /// Splits a block into its two halves.
 #[inline]
 fn words(block: &[u8; 16]) -> [[u8; 8]; 2] {

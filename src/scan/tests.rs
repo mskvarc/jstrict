@@ -5,10 +5,12 @@ use crate::scan::{
     digits,
     digits::LAST_BYTES,
     digits_in_block,
+    has_stop_within,
     last_integer,
     level::{Level, Task},
     portable::{
         digits_in_block as digits_in_two_words,
+        has_stop_within as has_stop_within_words,
         last_integer as last_integer_in_two_words,
         repeated as repeated_in_bytes,
         stop_in_block as stop_in_two_words,
@@ -202,6 +204,28 @@ fn random_blocks_are_judged_right() {
         check(block.map(|byte| byte & 0x3f));
         check(block.map(|byte| b'0' + byte % 11));
     }
+}
+
+/// Every byte at every position, behind and in front of the end of the text.
+#[test]
+fn a_stop_counts_only_where_the_mask_keeps_it() {
+    fn check<const N: usize>() {
+        for length in 0..=N {
+            let mask: [u8; N] = array::from_fn(|position| if position < length { 0xff } else { 0 });
+            for position in (0..N).step_by(if cfg!(miri) { 5 } else { 1 }) {
+                for byte in (0..=u8::MAX).step_by(if cfg!(miri) { 23 } else { 1 }) {
+                    let mut block = [b'a'; N];
+                    block[position] = byte;
+                    let expected = position < length && stops_a_string(byte);
+                    assert_eq!(has_stop_within(&block, &mask), expected, "{byte:x} at {position} of {length} in {N}");
+                    assert_eq!(has_stop_within_words(&block, &mask), expected, "{byte:x} at {position} of {length} in {N}");
+                }
+            }
+        }
+    }
+    check::<16>();
+    check::<24>();
+    check::<32>();
 }
 
 /// Every kernel for the digits of two words, with each digit at each position.

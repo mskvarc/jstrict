@@ -245,6 +245,11 @@ impl Array {
         self.items.is_same_place(&other.items)
     }
 
+    /// Returns the number of bytes of everything in the array if it's known.
+    pub(crate) fn size(&self) -> Option<usize> {
+        self.items.size_when_frozen()
+    }
+
     /// Moves the items out of their block, as `List::leave_block` does.
     ///
     /// # Safety

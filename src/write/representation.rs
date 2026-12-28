@@ -5,7 +5,7 @@
 //! compiled for each [`Representation`]: a `&Value` here, and a node in `nodes`.
 
 use crate::{
-    value::{ObjectIter, Value},
+    value::{ObjectMembers, Str, Value},
     write::buffer::Buffer,
 };
 use core::{fmt, slice};
@@ -24,6 +24,13 @@ pub(super) trait Representation<'a>: Copy {
 
     /// Adds a value without parts. It adds nothing for an array or an object.
     fn add<'r>(self, buffer: Buffer<'r>, out: &mut dyn fmt::Write) -> Result<Buffer<'r>, fmt::Error>;
+
+    /// Adds what comes before a member, its key and the colon, without whitespace.
+    #[inline]
+    fn add_member<'r>(before: u8, key: Self::Key, buffer: Buffer<'r>, out: &mut dyn fmt::Write) -> Result<Buffer<'r>, fmt::Error> {
+        let buffer = buffer.ascii(out, [before])?;
+        Self::add_key(key, buffer, out)?.ascii(out, *b":")
+    }
 
     /// Adds a key.
     fn add_key<'r>(key: Self::Key, buffer: Buffer<'r>, out: &mut dyn fmt::Write) -> Result<Buffer<'r>, fmt::Error>;
@@ -59,14 +66,14 @@ impl<'a, S: Representation<'a>> Open<'a, S> {
 
 impl<'a> Representation<'a> for &'a Value {
     type Items = slice::Iter<'a, Value>;
-    type Key = &'a str;
-    type Members = ObjectIter<'a>;
+    type Key = &'a Str;
+    type Members = ObjectMembers<'a>;
 
     #[inline]
     fn container(self) -> Option<Open<'a, &'a Value>> {
         match self {
             Value::Array(array) => Some(Open::Array(array.iter())),
-            Value::Object(object) => Some(Open::Object(object.iter())),
+            Value::Object(object) => Some(Open::Object(object.members())),
             Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => None,
         }
     }
@@ -77,14 +84,19 @@ impl<'a> Representation<'a> for &'a Value {
             Value::Null => buffer.ascii(out, *b"null"),
             Value::Bool(true) => buffer.ascii(out, *b"true"),
             Value::Bool(false) => buffer.ascii(out, *b"false"),
-            Value::Number(number) => buffer.text(out, number.as_str()),
-            Value::String(string) => buffer.string(out, string),
+            Value::Number(number) => buffer.stored_text(out, number.text()),
+            Value::String(string) => buffer.stored_string(out, string.text()),
             Value::Array(_) | Value::Object(_) => Ok(buffer),
         }
     }
 
     #[inline]
-    fn add_key<'r>(key: &str, buffer: Buffer<'r>, out: &mut dyn fmt::Write) -> Result<Buffer<'r>, fmt::Error> {
-        buffer.string(out, key)
+    fn add_member<'r>(before: u8, key: &Str, buffer: Buffer<'r>, out: &mut dyn fmt::Write) -> Result<Buffer<'r>, fmt::Error> {
+        buffer.stored_key(out, before, key.text())
+    }
+
+    #[inline]
+    fn add_key<'r>(key: &Str, buffer: Buffer<'r>, out: &mut dyn fmt::Write) -> Result<Buffer<'r>, fmt::Error> {
+        buffer.stored_string(out, key.text())
     }
 }

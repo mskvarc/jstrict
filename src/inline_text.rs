@@ -191,6 +191,24 @@ impl InlineText {
         usize::from(last_byte(self.tail).wrapping_sub(LENGTH)).min(SIZE)
     }
 
+    /// Returns a short text as a block, or `None` if this is a long one.
+    #[expect(unsafe_code, reason = "a short text goes over all fields")]
+    #[inline]
+    pub(crate) fn front(&self) -> Option<Front<'_>> {
+        if self.is_long() {
+            return None;
+        }
+        let length = self.short_length();
+        // SAFETY: the assertion above says that the fields have `SIZE` bytes and no others between them, so all of them have
+        // been written. An array of bytes has the alignment 1.
+        let bytes = unsafe { &*ptr::from_ref(self).cast::<[u8; SIZE]>() };
+        Some(Front {
+            bytes,
+            mask: mask(length)?,
+            length,
+        })
+    }
+
     /// Returns the text as a `str`.
     #[expect(unsafe_code, reason = "the text is behind a pointer or goes over all fields")]
     #[inline]
@@ -244,6 +262,17 @@ impl InlineText {
 #[inline]
 fn mask(length: usize) -> Option<&'static [u8; SIZE]> {
     MASKS.as_flattened().get(SIZE.checked_sub(length)?..)?.first_chunk()
+}
+
+/// A short text with everything that is stored with it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Front<'t> {
+    /// The text, and bytes that mean nothing after it.
+    pub(crate) bytes: &'t [u8; SIZE],
+    /// A mask that keeps the bytes of the text.
+    pub(crate) mask: &'static [u8; SIZE],
+    /// The length of the text.
+    pub(crate) length: usize,
 }
 
 /// Returns the last byte in memory of the last word.

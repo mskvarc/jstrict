@@ -17,6 +17,7 @@ use crate::{
         whitespace::{Nothing, Whitespace},
     },
 };
+use alloc::string::String;
 use core::{fmt, mem};
 
 /// Writes `value` in the layout of `format`. A value without parts doesn't need a buffer.
@@ -30,7 +31,7 @@ pub(super) fn write(value: ValueRef<'_>, format: &Format, out: &mut dyn fmt::Wri
         View::Array(_) | View::Object(_) => match value.target() {
             Target::Value(value) => write_source(value, format, out),
             Target::Array(array) => write_container(Open::<&Value>::Array(array.iter()), format, out),
-            Target::Object(object) => write_container(Open::<&Value>::Object(object.iter()), format, out),
+            Target::Object(object) => write_container(Open::<&Value>::Object(object.members()), format, out),
             Target::Node(node) => {
                 let is_compact = format.layout() == Layout::Compact;
                 match is_compact.then(|| CompactSource::of(node)).flatten() {
@@ -39,6 +40,29 @@ pub(super) fn write(value: ValueRef<'_>, format: &Format, out: &mut dyn fmt::Wri
                 }
             }
         },
+    }
+}
+
+/// Returns `value` as text in the layout of `format`.
+pub(super) fn to_text(value: ValueRef<'_>, format: &Format) -> String {
+    let mut text = String::with_capacity(least_length(value));
+    match write(value, format, &mut text) {
+        Ok(()) => text,
+        // A `String` takes any text.
+        Err(fmt::Error) => String::new(),
+    }
+}
+
+/// Guesses how long the text of a container is at least, so that the room for it doesn't have to grow many times. Returns 0 if
+/// it's short, because then it comes in one piece and gets the room that it needs.
+fn least_length(value: ValueRef<'_>) -> usize {
+    // A value takes up to four times as many bytes as its compact text.
+    let of_size = |size: Option<usize>| size.map(|size| size / 4).filter(|&length| length > ROOM).unwrap_or_default();
+    match value.target() {
+        Target::Value(Value::Array(array)) | Target::Array(array) => of_size(array.size()),
+        Target::Value(Value::Object(object)) | Target::Object(object) => of_size(object.size()),
+        // If a document is compact, its text comes in a few large pieces, and otherwise nobody knows how much shorter it gets.
+        Target::Node(_) | Target::Value(Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_)) => 0,
     }
 }
 
@@ -80,10 +104,8 @@ fn write_with<'a, S: Representation<'a>>(container: Open<'a, S>, whitespace: imp
             Open::Object(members) => loop {
                 let Some((key, member)) = members.next() else { break None };
                 buffer = buffer.with_room(out)?;
-                buffer = whitespace.line(buffer, out, before, level)?;
+                buffer = whitespace.member::<S>(buffer, out, before, level, key)?;
                 before = b',';
-                buffer = S::add_key(key, buffer, out)?;
-                buffer = whitespace.colon(buffer, out)?;
                 if let Some(inner) = member.container() {
                     break Some(inner);
                 }

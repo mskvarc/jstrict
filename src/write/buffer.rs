@@ -10,10 +10,14 @@
 #[cfg(test)]
 mod tests;
 
-use crate::write::{
-    escape::plain,
-    escaped_copy::{Copied, copy_escaped, write_escaped, write_short_escaped},
-    text_copy::{MEDIUM, SHORT, copy, copy_long, copy_medium, write_plain, write_short},
+use crate::{
+    inline_text::{InlineText, SIZE},
+    scan::has_stop_within,
+    write::{
+        escape::plain,
+        escaped_copy::{Copied, copy_escaped, write_escaped, write_short_escaped},
+        text_copy::{MEDIUM, SHORT, copy, copy_long, copy_medium, write_plain, write_short},
+    },
 };
 use core::{fmt, ops::Range, str};
 
@@ -99,6 +103,55 @@ impl<'r> Buffer<'r> {
             return Ok(self);
         }
         self.text(out, part)
+    }
+
+    /// Adds a text that is stored in a value, as it is.
+    ///
+    /// A short one is copied as a whole block, whatever its length is. What's added next overwrites the excess.
+    #[inline]
+    pub(super) fn stored_text(mut self, out: &mut dyn fmt::Write, text: &InlineText) -> Result<Buffer<'r>, fmt::Error> {
+        if let Some(front) = text.front()
+            && let Some(room) = self.block()
+        {
+            *room = *front.bytes;
+            self.end += front.length;
+            return Ok(self);
+        }
+        self.text(out, text.as_str())
+    }
+
+    /// Adds a text that is stored in a value as a JSON string, as [`Buffer::string`] does. A short one without an escape
+    /// takes the same steps for every length.
+    #[inline]
+    pub(super) fn stored_string(mut self, out: &mut dyn fmt::Write, text: &InlineText) -> Result<Buffer<'r>, fmt::Error> {
+        if let Some(front) = text.front()
+            && let Some([open, room @ ..]) = self.block::<{ SIZE + 2 }>()
+            && !has_stop_within(front.bytes, front.mask)
+        {
+            *open = b'"';
+            *room.first_chunk_mut().ok_or(fmt::Error)? = *front.bytes;
+            *room.get_mut(front.length).ok_or(fmt::Error)? = b'"';
+            self.end += front.length + 2;
+            return Ok(self);
+        }
+        self.string_of_any_length(out, text.as_str())
+    }
+
+    /// Adds `before`, which has to be ASCII, a key that is stored in a value, and a colon.
+    #[inline]
+    pub(super) fn stored_key(mut self, out: &mut dyn fmt::Write, before: u8, key: &InlineText) -> Result<Buffer<'r>, fmt::Error> {
+        debug_assert!(before.is_ascii(), "{before} is more than ASCII");
+        if let Some(front) = key.front()
+            && let Some([first, open, room @ ..]) = self.block::<{ SIZE + 4 }>()
+            && !has_stop_within(front.bytes, front.mask)
+        {
+            (*first, *open) = (before & 0x7f, b'"');
+            *room.first_chunk_mut().ok_or(fmt::Error)? = *front.bytes;
+            *room.get_mut(front.length..).and_then(<[u8]>::first_chunk_mut).ok_or(fmt::Error)? = *b"\":";
+            self.end += front.length + 4;
+            return Ok(self);
+        }
+        self.ascii(out, [before])?.string_of_any_length(out, key.as_str())?.ascii(out, *b":")
     }
 
     /// Adds `text` as a JSON string, with its quotation marks and escapes.

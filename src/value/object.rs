@@ -254,6 +254,11 @@ impl Object {
         self.list().is_same_place(other.list())
     }
 
+    /// Returns the number of bytes of everything in the object if it's known.
+    pub(crate) fn size(&self) -> Option<usize> {
+        self.list().size_when_frozen()
+    }
+
     /// Moves the members out of their block, as `Members::leave_block` does.
     ///
     /// # Safety

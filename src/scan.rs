@@ -13,7 +13,7 @@
 //!
 //! The parser wants the first byte of a block that can't be in a string as it is, which `strings` describes. Code that
 //! writes a string wants all of them. [`stops_in_block`] returns those as [`stops`], and [`stops_in_blocks`] does it for
-//! 64 bytes at once.
+//! 64 bytes at once. [`has_stop_within`] only says whether there is one, in a text that's stored in a block and may be shorter.
 //!
 //! # What the parser relies on
 //!
@@ -60,7 +60,7 @@ cfg_if! {
         #[cfg(test)]
         mod portable;
         pub(crate) use crate::scan::{
-            neon::{Neon as Baseline, WIDTH, stop_in_block, stops_in_block, stops_in_blocks, digits_in_block, last_integer, repeated, two_integers},
+            neon::{Neon as Baseline, WIDTH, has_stop_within, stop_in_block, stops_in_block, stops_in_blocks, digits_in_block, last_integer, repeated, two_integers},
             one_level::{at_best_level, baseline},
         };
         #[cfg(test)]
@@ -71,7 +71,7 @@ cfg_if! {
         mod x86_64;
         pub(crate) use crate::scan::x86_64::{
             choice::{Baseline, at_best_level, baseline},
-            sse2::{WIDTH, stop_in_block, stops_in_block, stops_in_blocks, digits_in_block, last_integer, repeated, two_integers},
+            sse2::{WIDTH, has_stop_within, stop_in_block, stops_in_block, stops_in_blocks, digits_in_block, last_integer, repeated, two_integers},
         };
         #[cfg(test)]
         pub(crate) use crate::scan::x86_64::choice::at_every_level;
@@ -80,7 +80,7 @@ cfg_if! {
         mod portable;
         pub(crate) use crate::scan::{
             one_level::{at_best_level, baseline},
-            portable::{Portable as Baseline, WIDTH, stop_in_block, stops_in_block, stops_in_blocks, digits_in_block, last_integer, repeated, two_integers},
+            portable::{Portable as Baseline, WIDTH, has_stop_within, stop_in_block, stops_in_block, stops_in_blocks, digits_in_block, last_integer, repeated, two_integers},
         };
         #[cfg(test)]
         pub(crate) use crate::scan::one_level::at_every_level;
