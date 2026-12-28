@@ -4,6 +4,7 @@ mod by_hand;
 #[cfg(not(miri))]
 mod by_the_reference;
 mod changed_texts;
+mod without_a_fault;
 
 use crate::{
     document::{Table, TableBuilder},

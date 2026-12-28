@@ -3,11 +3,9 @@
 //! UTF-8 is checked first and for the whole text, because that's fast, and the parser core then only has to deal with
 //! ASCII. When a text is refused, everything that can be wrong with it is put in the order of the text, and the first
 //! fault becomes the error.
-
-#![expect(
-    clippy::inline_always,
-    reason = "a function that takes a level has to be part of the one that is compiled for it"
-)]
+//!
+//! A text is first read as if it had no fault, which `faultless` does in one go. Only if that fails, it's read again
+//! step by step, and this time each step keeps what the error needs.
 
 use crate::{
     document::{Document, LargeObject, Node, ROOT, Table, TableBuilder},
@@ -17,99 +15,92 @@ use crate::{
         ParseError,
         ParseErrorKind,
         WHITESPACE,
-        build::{Build, Check, CountValues, Limited, Uncounted, ValueOfText, ValuesLeft},
+        build::{Limited, ValuesLeft},
         duplicates::{self, Duplicate},
         fault::{Fault, FaultKind},
+        faultless::{self, CheckText, Input},
         limits::Limits,
-        padded::{PADDING, Padded, PaddedText},
+        padded::{Padded, StackRoom, Utf8},
         parser,
     },
-    scan::{
-        at_best_level,
-        level::{Level, Task},
-    },
-    value::{Room, Value},
+    scan::{at_best_level, baseline},
+    value::Value,
     value_ref::value_of_nodes,
 };
 use alloc::{string::String, vec::Vec};
 use simdutf8::basic;
 
-/// If the caller limits the depth or the values, the nodes only get space up front for this many bytes of text.
-const LIMITED: usize = 4096;
-
-/// The longest text, in bytes, that's copied to the stack for a check. For such a text an allocation would take longer
-/// than the check.
-const SHORT: usize = 256;
-
 /// The nodes of a text, and the numbers of the objects among them that need an index.
 type Nodes = (Table, Vec<u32>);
 
 /// Reads a JSON text into a document, which gets a copy of the text.
+#[inline]
 pub(super) fn read_document(bytes: &[u8], limits: Limits) -> Result<Document, ParseError> {
-    let (text, nodes) = read_nodes(bytes, limits)?;
-    document(text, nodes, limits)
+    match faultless::document(Input::Bytes(bytes), limits) {
+        Some(document) => Ok(document),
+        None => read_document_by_steps(copy_checked(bytes, limits)?, limits),
+    }
 }
 
 /// Reads a JSON text into a document, which keeps the buffer of the text.
 pub(super) fn read_document_owned(bytes: Vec<u8>, limits: Limits) -> Result<Document, ParseError> {
     let text = Padded::new(into_text(bytes, limits)?).map_err(|NoMemory| no_memory_for_text(limits))?;
-    let nodes = nodes(&text, limits)?;
-    document(text, nodes, limits)
+    let mut buffer = Some(text);
+    match faultless::document(Input::Owned(&mut buffer), limits) {
+        Some(document) => Ok(document),
+        // The buffer is still there, because only a document takes it.
+        None => read_document_by_steps(buffer.ok_or_else(|| no_memory_for_text(limits))?, limits),
+    }
+}
+
+/// Reads a JSON text into a document step by step. Each step keeps what the error needs.
+#[cold]
+#[inline(never)]
+fn read_document_by_steps(text: Padded, limits: Limits) -> Result<Document, ParseError> {
+    let (table, large) = nodes(&text, limits)?;
+    match LargeObject::all(&large) {
+        Ok(large) => Ok(Document::new(text.into_text(), table, large)),
+        Err(NoMemory) => Err(no_memory_behind(text.text(), limits)),
+    }
 }
 
 /// Reads a JSON text into a value.
 pub(super) fn read_value(bytes: &[u8], limits: Limits) -> Result<Value, ParseError> {
     if limits.need_nodes() {
-        let (text, (table, _)) = read_nodes(bytes, limits)?;
-        return value_of_nodes(text.text(), &table, ROOT).map_err(|NoMemory| no_memory_behind(text.text(), limits));
+        let document = read_document(bytes, limits)?;
+        return value_of_nodes(document.source(), document.table(), ROOT).map_err(|NoMemory| no_memory_behind(document.source(), limits));
     }
-    let text = copy_checked(bytes, limits)?;
-    let mut room = Room::new();
-    let mut value = ValueOfText::new(text.text().as_bytes(), &mut room);
-    let end = at_best_level(Parse {
-        text: &text,
-        limits,
-        build: &mut value,
-    });
-    match end {
-        Ok(()) => value.finish().map_err(|NoMemory| no_memory_behind(text.text(), limits)),
-        // The message says which container is still open, and a value doesn't know where one starts.
-        Err(fault) if fault.is_end() => {
-            drop(value);
-            nodes(&text, limits).and(Err(ParseError::of_fault(fault, text.text().as_bytes(), limits)))
-        }
-        Err(fault) => Err(ParseError::of_fault(fault, text.text().as_bytes(), limits)),
+    if bytes.len() <= limits.longest as usize
+        && let Some(value) = faultless::value(bytes, limits)
+    {
+        return Ok(value);
     }
+    let (text, (table, _)) = read_nodes(bytes, limits)?;
+    value_of_nodes(text.text(), &table, ROOT).map_err(|NoMemory| no_memory_behind(text.text(), limits))
 }
 
 /// Like [`check_value`], for bytes that may not be UTF-8.
 #[expect(unsafe_code, reason = "the standard library has no function that takes the word of another check")]
 pub(super) fn check_value_in_bytes(bytes: &[u8]) -> Result<&str, ParseError> {
-    if bytes.len() <= SHORT {
-        return check_value(check(bytes, Limits::NONE)?);
+    if is_valid(bytes, Utf8::Unknown) {
+        // SAFETY: `is_valid` has found the bytes to be UTF-8.
+        return Ok(trim(unsafe { str::from_utf8_unchecked(bytes) }));
     }
-    check_padded(&copy_checked(bytes, Limits::NONE)?)?;
-    // SAFETY: `copy_checked` has found the bytes to be UTF-8.
-    Ok(trim(unsafe { str::from_utf8_unchecked(bytes) }))
+    check_value(check(bytes, Limits::NONE)?)
 }
 
 /// Checks that `text` is a JSON text, and returns the value in it without the whitespace around it.
 pub(super) fn check_value(text: &str) -> Result<&str, ParseError> {
-    if !is_short_and_valid(text) {
+    if !is_valid(text.as_bytes(), Utf8::Known) {
         check_length(text)?;
         check_padded(&Padded::copy(text).map_err(|NoMemory| no_memory_for_text(Limits::NONE))?)?;
     }
     Ok(trim(text))
 }
 
-/// Whether `text` is a JSON text of at most [`SHORT`] bytes. The smaller of the two rooms takes less time to clear.
-fn is_short_and_valid(text: &str) -> bool {
-    let is_valid = |room: &mut [u8]| PaddedText::copy_to(room, text.as_bytes()).is_some_and(|text| at_best_level(CheckGrammar(text)).is_ok());
-    if text.len() <= SHORT / 8 {
-        is_valid(&mut [0; SHORT / 8 + PADDING])
-    } else {
-        text.len() <= SHORT && is_valid(&mut [0; SHORT + PADDING])
-    }
+/// Whether `bytes` are UTF-8 and a JSON text. If there's too little memory to find out, they aren't.
+fn is_valid(bytes: &[u8], utf8: Utf8) -> bool {
+    bytes.len() <= Limits::NONE.longest as usize && at_best_level(CheckText::Bytes(bytes, utf8))
 }
 
 /// Removes the whitespace around a value. Most texts have none, so this looks for it first.
@@ -125,7 +116,7 @@ fn trim(text: &str) -> &str {
 /// Like [`check_value`], for a text that keeps its buffer. If it's long, the parser reads it right there and not in a
 /// copy.
 pub(super) fn check_value_owned(text: String) -> Result<String, ParseError> {
-    let mut text = if text.len() <= SHORT {
+    let mut text = if text.len() <= StackRoom::LONGEST {
         check_value(&text)?;
         text
     } else {
@@ -151,11 +142,12 @@ fn check_length(text: &str) -> Result<(), ParseError> {
 
 /// Checks that `text` is a JSON text.
 fn check_padded(text: &Padded) -> Result<(), ParseError> {
-    match at_best_level(CheckGrammar(text.lend())) {
-        Ok(()) => Ok(()),
-        // The message says which container is still open, and only the nodes know that.
-        Err(fault) => nodes(text, Limits::NONE).and(Err(ParseError::of_fault(fault, text.text().as_bytes(), Limits::NONE))),
+    if at_best_level(CheckText::Padded(text)) {
+        return Ok(());
     }
+    // The message says which container is still open, and only the nodes know that.
+    nodes(text, Limits::NONE)?;
+    Ok(())
 }
 
 /// Reads a JSON text, and returns a copy of it together with its nodes.
@@ -163,14 +155,6 @@ pub(super) fn read_nodes(bytes: &[u8], limits: Limits) -> Result<(Padded, Nodes)
     let text = copy_checked(bytes, limits)?;
     let nodes = nodes(&text, limits)?;
     Ok((text, nodes))
-}
-
-/// Creates the document of a text that has been read.
-fn document(text: Padded, (table, large): Nodes, limits: Limits) -> Result<Document, ParseError> {
-    match LargeObject::all(&large) {
-        Ok(large) => Ok(Document::new(text.into_text(), table, large)),
-        Err(NoMemory) => Err(no_memory_behind(text.text(), limits)),
-    }
 }
 
 /// Returns the error for a text if there's no memory to copy it.
@@ -186,16 +170,22 @@ fn no_memory_behind(text: &str, limits: Limits) -> ParseError {
 /// Returns the bytes as a text if they're UTF-8 and not too many. Otherwise the error is their first fault, which can
 /// be a different one.
 fn check(bytes: &[u8], limits: Limits) -> Result<&str, ParseError> {
-    match basic::from_utf8(bytes) {
-        Ok(text) if text.len() <= limits.longest as usize => Ok(text),
-        Ok(_) | Err(_) => Err(first_error(bytes, limits)),
+    // The vectors of the check only pay off from one block on.
+    let text = if bytes.len() < 64 {
+        str::from_utf8(bytes).ok()
+    } else {
+        basic::from_utf8(bytes).ok()
+    };
+    match text {
+        Some(text) if text.len() <= limits.longest as usize => Ok(text),
+        Some(_) | None => Err(first_error(bytes, limits)),
     }
 }
 
 /// Returns a copy of the bytes if they're UTF-8 and not too many. Otherwise the error is the same as that of [`check`].
 fn copy_checked(bytes: &[u8], limits: Limits) -> Result<Padded, ParseError> {
     if bytes.len() <= limits.longest as usize
-        && let Some(text) = Padded::copy_checked(bytes).map_err(|NoMemory| no_memory_for_text(limits))?
+        && let Some(text) = Padded::copy_checked(bytes, Utf8::Unknown, baseline()).map_err(|NoMemory| no_memory_for_text(limits))?
     {
         return Ok(text);
     }
@@ -210,113 +200,18 @@ fn into_text(bytes: Vec<u8>, limits: Limits) -> Result<String, ParseError> {
     Ok(unsafe { String::from_utf8_unchecked(bytes) })
 }
 
-/// Checks the grammar of a text and keeps nothing of it.
-struct CheckGrammar<'t>(PaddedText<'t>);
-
-impl Task for CheckGrammar<'_> {
-    type Answer = Result<(), Fault>;
-
-    #[inline(always)]
-    fn at<L: Level>(self, level: L) -> Result<(), Fault> {
-        parser::read(&self.0, &mut Check::default(), level)
-    }
-}
-
-/// Passes what a text says to a [`Build`], up to the first fault.
-struct Parse<'t, 'b, B> {
-    /// The text.
-    text: &'t Padded,
-    /// What it's refused for besides a fault.
-    limits: Limits,
-    /// What gets the values and the keys.
-    build: &'b mut B,
-}
-
-impl<B: Build> Task for Parse<'_, '_, B> {
-    type Answer = Result<(), Fault>;
-
-    #[inline(always)]
-    fn at<L: Level>(self, level: L) -> Result<(), Fault> {
-        let Parse { text, limits, build } = self;
-        match (limits.max_depth, limits.max_values) {
-            (None, None) => parser::read(&text.lend(), build, level),
-            (Some(levels), None) => level.run(ParseWithin {
-                text,
-                levels,
-                values: Uncounted,
-                build,
-            }),
-            // No text has that many levels.
-            (levels, Some(values)) => level.run(ParseWithin {
-                text,
-                levels: levels.unwrap_or(usize::MAX),
-                values: ValuesLeft(values),
-                build,
-            }),
-        }
-    }
-}
-
-/// Passes what a text says to a [`Build`], up to the first fault. A container below `levels` levels is a fault too, and
-/// so is a value when `values` has none left. It runs in a function of its own, because it's another copy of the parser
-/// core.
-struct ParseWithin<'t, 'b, B, C> {
-    /// The text.
-    text: &'t Padded,
-    /// How many levels a value may have.
-    levels: usize,
-    /// How many values may still come.
-    values: C,
-    /// What gets the values and the keys.
-    build: &'b mut B,
-}
-
-impl<B: Build, C: CountValues> Task for ParseWithin<'_, '_, B, C> {
-    type Answer = Result<(), Fault>;
-
-    #[inline(always)]
-    fn at<L: Level>(self, level: L) -> Result<(), Fault> {
-        let ParseWithin { text, levels, values, build } = self;
-        parser::read(&text.lend(), &mut Limited::new(build, levels, values), level)
-    }
-}
-
-/// Reads the nodes of a text up to its first fault, and that fault.
-struct ReadNodes<'t> {
-    /// The text.
-    text: &'t Padded,
-    /// What it's refused for besides a fault.
-    limits: Limits,
-}
-
-impl Task for ReadNodes<'_> {
-    type Answer = (TableBuilder, Result<(), Fault>);
-
-    #[inline(always)]
-    fn at<L: Level>(self, level: L) -> (TableBuilder, Result<(), Fault>) {
-        let ReadNodes { text, limits } = self;
-        let length = text.text().len();
-        // With such a limit a text can be refused after a few bytes, so it doesn't get space for all its nodes at once.
-        let expected = if limits.need_counting() { length.min(LIMITED) } else { length };
-        let mut table = TableBuilder::new(expected);
-        let end = Parse {
-            text,
-            limits,
-            build: &mut table,
-        }
-        .at(level);
-        (table, end)
-    }
-}
-
 /// Returns the nodes of a text up to its first fault, and that fault.
 ///
-/// Everything that needs a table calls this function. If a second one passed a table to the parser core, the compiler
-/// would no longer inline the core where the table is, and every node would cost a load and a store of the length of
-/// the list.
+/// Only a text that's refused, or a location that wants its path, comes this way. So there's one copy of the parser core
+/// for it, with what every CPU has.
 #[inline(never)]
 pub(super) fn nodes_up_to_fault(text: &Padded, limits: Limits) -> (TableBuilder, Result<(), Fault>) {
-    at_best_level(ReadNodes { text, limits })
+    // No text has that many levels or values.
+    let (levels, values) = (limits.max_depth.unwrap_or(usize::MAX), limits.max_values.unwrap_or(usize::MAX));
+    let table = TableBuilder::new(limits.expected_length(text.text().len()));
+    let mut limited = Limited::new(table, levels, ValuesLeft(values));
+    let end = parser::read(&text.lend(), &mut limited, baseline());
+    (limited.into_parts().0, end)
 }
 
 /// Returns the nodes of a text, or the error for its first fault.

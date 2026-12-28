@@ -49,8 +49,8 @@ impl Task for Scans<'_> {
             assert_eq!(source.offset(place), start);
             assert_eq!(source.is_end(place), start == text.len());
             let string = expected(text, start, |byte| byte < b' ' || byte == b'"' || byte == b'\\');
-            assert_eq!(described(source, place.string_end(level)), string, "{text:?} from {start}");
-            assert_eq!(described(source, place.key_end(level)), string, "{text:?} from {start}");
+            assert_eq!(described(source, place.string_end(level).byte()), string, "{text:?} from {start}");
+            assert_eq!(described(source, place.key_end(level).byte()), string, "{text:?} from {start}");
             let token = expected(text, start, |byte| !matches!(byte, b' ' | b'\t' | b'\n' | b'\r'));
             assert_eq!(described(source, place.token(level)), token, "{text:?} from {start}");
             let digits = expected(text, start, |byte| !byte.is_ascii_digit());

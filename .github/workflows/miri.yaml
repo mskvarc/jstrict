@@ -26,18 +26,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # x86_64 runs the SSE2 kernels and aarch64 the NEON ones. i686 has 32-bit pointers, and s390x is big-endian, so
-        # it runs the portable kernels on the other byte order.
-        target: [x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, i686-unknown-linux-gnu, s390x-unknown-linux-gnu]
+        # x86_64 runs the SSE2 kernels and aarch64 the NEON ones. Miri has no CPU to ask for more, so the AVX2 kernels run in
+        # a build for CPUs that have them. i686 has 32-bit pointers, and s390x is big-endian, so it runs the portable
+        # kernels on the other byte order.
+        include:
+          - target: x86_64-unknown-linux-gnu
+          - target: x86_64-unknown-linux-gnu
+            cpu: x86-64-v3
+            rustflags: -C target-cpu=x86-64-v3
+          - target: aarch64-unknown-linux-gnu
+          - target: i686-unknown-linux-gnu
+          - target: s390x-unknown-linux-gnu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install nightly with Miri
         run: rustup toolchain install "$NIGHTLY" --profile minimal --component miri,rust-src
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.target }} ${{ matrix.cpu }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # Only the unit tests: the random sequences of `tests/value/` take too long under Miri, and the unit tests cover the unsafe code of the storage.
       - run: cargo "+$NIGHTLY" miri test --lib --all-features --target ${{ matrix.target }} --locked
         env:
           MIRIFLAGS: -Zmiri-strict-provenance -Zmiri-symbolic-alignment-check
+          RUSTFLAGS: ${{ matrix.rustflags }}

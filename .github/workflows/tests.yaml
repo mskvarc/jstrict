@@ -30,8 +30,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # x86_64 and aarch64 each have their own vector kernels. The scalar build runs the portable ones, as the targets
-        # without a vector kernel do.
+        # x86_64 and aarch64 each have their own vector kernels. x86_64 picks the best ones that the CPU has, which is AVX2
+        # on these runners, so another build holds it to what older CPUs have. The scalar build runs the portable kernels,
+        # as the targets without a vector kernel do.
         include:
           - name: x86_64
             runs-on: ubuntu-24.04
@@ -41,6 +42,9 @@ jobs:
             runs-on: macos-15
           - name: windows
             runs-on: windows-2025
+          - name: x86_64 with SSE2
+            runs-on: ubuntu-24.04
+            rustflags: --cfg jstrict_level="sse2"
           - name: scalar
             runs-on: ubuntu-24.04
             rustflags: --cfg jstrict_scalar

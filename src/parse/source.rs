@@ -22,16 +22,14 @@ use crate::{
         fault::{Fault, FaultKind, FirstFault, Stopped},
         padded::{PADDING, PaddedText},
     },
-    scan::{self, level::Level},
+    scan::level::Level,
 };
 use core::{marker::PhantomData, ptr::NonNull};
 
 mod escape;
 mod number;
+mod string;
 mod text;
-
-/// How many words of a string are read before the blocks, where the first bytes are read in words.
-const WORDS: usize = 3;
 
 /// A text while somebody reads it.
 pub(super) struct Reading<'t> {
@@ -205,31 +203,31 @@ impl<'a> Source<'a> {
 
 impl<'a> Byte<'a> {
     /// Reads the byte at `place`.
-    #[inline]
+    #[inline(always)]
     fn at(place: Place<'a>) -> Byte<'a> {
         let [value] = *place.read();
         Byte { place, value }
     }
 
     /// Returns where it is.
-    #[inline]
+    #[inline(always)]
     pub(super) fn place(self) -> Place<'a> {
         self.place
     }
 
     /// Returns the byte itself, or 0 at the end of the text.
-    #[inline]
+    #[inline(always)]
     pub(super) fn value(self) -> u8 {
         self.value
     }
 
     /// Returns the place after it. A zero byte isn't passed, so at the end of the text this is the end again.
     #[expect(unsafe_code, reason = "a step over a byte that is known needs no check")]
-    #[inline]
+    #[inline(always)]
     pub(super) fn behind(self) -> Place<'a> {
         let length = usize::from(self.value != 0);
-        // SAFETY: `PaddedText` has zero bytes after the text, so a byte that isn't zero is in the text. `Byte::at` is
-        // the only way to make a byte, and nothing writes to the text, so the value is still what's there.
+        // SAFETY: `PaddedText` has zero bytes after the text, so a byte that isn't zero is in the text. Whoever makes a
+        // `Byte` gives it the value that it has read at the place, and nothing writes to the text, so that's still there.
         unsafe { self.place.add(length) }
     }
 }
@@ -241,7 +239,7 @@ impl<'a> Place<'a> {
     ///
     /// The text has at least `length` bytes from here on.
     #[expect(unsafe_code, reason = "a place is one register, and a step needs no check of the length")]
-    #[inline]
+    #[inline(always)]
     unsafe fn add(self, length: usize) -> Place<'a> {
         Place {
             // SAFETY: the caller has made sure that the text continues for `length` bytes, so the pointer stays in the
@@ -253,7 +251,7 @@ impl<'a> Place<'a> {
 
     /// Returns the `N` bytes from here on.
     #[expect(unsafe_code, reason = "a read needs no check of the length")]
-    #[inline]
+    #[inline(always)]
     fn read<const N: usize>(self) -> &'a [u8; N] {
         const { assert!(N <= PADDING, "a read is no longer than the zero bytes") };
         // SAFETY: no place is past the end of the text, and `PaddedText` has at least `N` more bytes there. It's
@@ -274,7 +272,7 @@ impl<'a> Place<'a> {
     }
 
     /// Whether the text continues with `name` here.
-    #[inline]
+    #[inline(always)]
     pub(super) fn starts_with<const N: usize>(self, name: &[u8; N]) -> bool {
         self.read() == name
     }
@@ -287,6 +285,20 @@ impl<'a> Place<'a> {
         let is_here = self.starts_with(name) && !name.contains(&0);
         // SAFETY: the text has the bytes of the name here, and none of them is zero, so all of them are in the text.
         is_here.then(|| unsafe { self.add(N) })
+    }
+
+    /// Returns the quotation mark of the next string if one ends here, with its closing quotation mark, and only a comma is
+    /// between the two. Otherwise it returns `None`.
+    #[expect(unsafe_code, reason = "a step over bytes that are known needs no check")]
+    #[inline(always)]
+    pub(super) fn quote_behind_string(self) -> Option<Byte<'a>> {
+        let word = u32::from_le_bytes(*self.read());
+        // The fourth byte can be anything.
+        (word << 8 == u32::from_le_bytes(*b"\0\",\"")).then(|| Byte {
+            // SAFETY: neither the quotation mark nor the comma is a zero byte, so both are in the text.
+            place: unsafe { self.add(2) },
+            value: b'"',
+        })
     }
 
     /// Returns the quotation mark after a comma that is here, or `None` if there's anything else.
@@ -317,6 +329,31 @@ impl<'a> Place<'a> {
         (next.value > b' ').then_some(next)
     }
 
+    /// Returns the first byte of the value of a member whose key ends here, with its closing quotation mark. Returns `None`
+    /// if there's anything but a colon and at most one space between the two.
+    ///
+    /// One load and one comparison take the quotation mark and the colon together, which is all there is in a text without
+    /// spaces, and nearly all in an indented one.
+    #[expect(unsafe_code, reason = "a step over bytes that are known needs no check")]
+    #[inline(always)]
+    pub(super) fn value_behind_key(self) -> Option<Byte<'a>> {
+        let word = u32::from_le_bytes(*self.read());
+        let [quote, colon, first, second] = word.to_le_bytes();
+        if u16::from_le_bytes([quote, colon]) != u16::from_le_bytes(*b"\":") {
+            return None;
+        }
+        if first > b' ' {
+            // SAFETY: neither the quotation mark nor the colon is a zero byte, so both are in the text.
+            let place = unsafe { self.add(2) };
+            return Some(Byte { place, value: first });
+        }
+        (first == b' ' && second > b' ').then(|| Byte {
+            // SAFETY: the quotation mark, the colon and the space aren't zero bytes, so all of them are in the text.
+            place: unsafe { self.add(3) },
+            value: second,
+        })
+    }
+
     /// Returns the first byte of the next token from here on, after any whitespace (RFC 8259 section 2).
     #[inline(always)]
     pub(super) fn token<L: Level>(self, _: L) -> Byte<'a> {
@@ -343,7 +380,7 @@ impl<'a> Place<'a> {
 
     /// Skips eight spaces at a time, and returns the first place where fewer than eight follow.
     #[expect(unsafe_code, reason = "a step over bytes that are known needs no check")]
-    #[inline]
+    #[inline(always)]
     fn behind_indentation(self) -> Place<'a> {
         let mut place = self;
         while place.starts_with(b"        ") {
@@ -352,90 +389,6 @@ impl<'a> Place<'a> {
             place = unsafe { place.add(8) };
         }
         place
-    }
-
-    /// Returns the first byte from here on that can't be in a string as it is.
-    #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
-    #[inline(always)]
-    pub(super) fn string_end<L: Level>(self, level: L) -> Byte<'a> {
-        if L::VALUES_IN_BLOCKS {
-            match level.stop_in_16(self.read()) {
-                // SAFETY: `StringScan` promises that no byte before the stop is zero, so all of them are in the text.
-                Some(stop) => Byte::at(unsafe { self.add(stop) }),
-                // SAFETY: `StringScan` promises that none of the 16 bytes is zero, so all of them are in the text.
-                None => unsafe { self.add(16) }.long_string_end(level),
-            }
-        } else {
-            let mut place = self;
-            for _ in 0..WORDS {
-                match scan::stop(*place.read()) {
-                    // SAFETY: `scan::stop` promises that none of the eight bytes is zero, so all of them are in the
-                    // text.
-                    None => place = unsafe { place.add(8) },
-                    // SAFETY: `scan::stop` promises that no byte before the stop is zero, so all of them are in the
-                    // text.
-                    Some(stop) => return Byte::at(unsafe { place.add(stop) }),
-                }
-            }
-            place.long_string_end(level)
-        }
-    }
-
-    /// Like [`Place::string_end`], for a key, whose length is easy to predict.
-    #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
-    #[inline(always)]
-    pub(super) fn key_end<L: Level>(self, level: L) -> Byte<'a> {
-        match level.stop_in_16(self.read()) {
-            // SAFETY: `StringScan` promises that no byte before the stop is zero, so all of them are in the text.
-            Some(stop) => Byte::at(unsafe { self.jump(stop) }),
-            // SAFETY: `StringScan` promises that none of the 16 bytes is zero, so all of them are in the text.
-            None => unsafe { self.add(16) }.long_string_end(level),
-        }
-    }
-
-    /// Like [`Place::string_end`], starting after the first few bytes. Most strings end soon after them, so the first
-    /// step is shorter than the others.
-    #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
-    #[inline(always)]
-    fn long_string_end<L: Level>(self, level: L) -> Byte<'a> {
-        if let Some(stop) = level.stop_in_32(self.read()) {
-            // SAFETY: `StringScan` promises that no byte before the stop is zero, so all of them are in the text.
-            return Byte::at(unsafe { self.add(stop) });
-        }
-        // SAFETY: `StringScan` has just promised that none of the 32 bytes is zero, so all of them are in the text.
-        let mut place = unsafe { self.add(32) };
-        loop {
-            match level.stop_in_64(place.read()) {
-                // SAFETY: `StringScan` promises that none of the 64 bytes is zero, so all of them are in the text.
-                None => place = unsafe { place.add(64) },
-                // SAFETY: `StringScan` promises that no byte before the stop is zero, so all of them are in the text.
-                Some(stop) => return Byte::at(unsafe { place.add(stop) }),
-            }
-        }
-    }
-
-    /// Like [`Place::add`], but by a jump on `length`. The CPU predicts the jump and reads the next token before the
-    /// scan has finished. A compiler may turn the `match` into an addition, which leads to the same place but takes
-    /// longer.
-    ///
-    /// # Safety
-    ///
-    /// The text has at least `length` bytes from here on.
-    #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
-    #[inline]
-    unsafe fn jump(self, length: usize) -> Place<'a> {
-        macro_rules! arms {
-            ($($known:literal)*) => {
-                match length {
-                    // SAFETY: the caller has made sure that the text continues for `length` bytes, and this arm adds
-                    // exactly that many.
-                    $($known => unsafe { self.add($known) },)*
-                    // SAFETY: the caller has made sure that the text continues for `length` bytes.
-                    other => unsafe { self.add(other) },
-                }
-            };
-        }
-        arms!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)
     }
 }
 

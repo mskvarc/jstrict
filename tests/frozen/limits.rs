@@ -140,6 +140,27 @@ fn a_value_of_any_depth_needs_no_stack() {
     thread::Builder::new().stack_size(SMALL_STACK).spawn(work).unwrap().join().unwrap();
 }
 
+#[test]
+fn a_parse_with_a_limit_needs_no_stack_for_any_depth() {
+    let levels = 100_000;
+    let text = "[".repeat(levels) + &"]".repeat(levels);
+    let work = move || {
+        let (deep, many) = (ParseOptions::new().max_depth(levels), ParseOptions::new().max_values(levels));
+        for options in [&deep, &many, &deep.clone().max_values(levels), &deep.clone().reject_duplicate_keys()] {
+            let (value, document) = (options.parse_value(&text).unwrap(), options.parse_document(&text).unwrap());
+            assert_eq!(value, document);
+            let cut = text.strip_suffix(']').unwrap();
+            let errors = (options.parse_value(cut).unwrap_err(), options.parse_document(cut).unwrap_err());
+            assert_eq!((errors.0.location().span().start(), &errors.0), (cut.len(), &errors.1));
+        }
+        for options in [ParseOptions::new().max_depth(levels - 1), ParseOptions::new().max_values(levels - 1)] {
+            let errors = (options.parse_value(&text).unwrap_err(), options.parse_document(&text).unwrap_err());
+            assert_eq!((errors.0.location().span().start(), &errors.0), (levels - 1, &errors.1));
+        }
+    };
+    thread::Builder::new().stack_size(SMALL_STACK).spawn(work).unwrap().join().unwrap();
+}
+
 /// Makes a text of a size, or the key with a number.
 type OfNumber = fn(usize) -> String;
 

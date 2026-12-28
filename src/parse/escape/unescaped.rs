@@ -4,7 +4,7 @@
 
 use crate::memory::{self, NoMemory};
 use alloc::{string::String, vec::Vec};
-use core::mem::MaybeUninit;
+use core::mem::{self, MaybeUninit};
 
 /// The bytes that are written at once.
 const STEP: usize = 16;
@@ -14,6 +14,9 @@ pub(in crate::parse) trait Receive {
     /// Adds the first `length` bytes of `block`. Fails if there's no memory for them.
     fn push(&mut self, block: &[u8; STEP], length: usize) -> Result<(), NoMemory>;
 
+    /// Adds a character, which is the first `length` bytes of `character`. Fails if there's no memory for it.
+    fn push_character(&mut self, character: [u8; 4], length: usize) -> Result<(), NoMemory>;
+
     /// Ends the string.
     ///
     /// # Safety
@@ -21,6 +24,9 @@ pub(in crate::parse) trait Receive {
     /// The bytes that count are UTF-8.
     #[expect(unsafe_code, reason = "only the caller knows that the bytes are characters")]
     unsafe fn finish(self);
+
+    /// Ends a string with a fault, of which nothing may be kept.
+    fn abandon(self);
 }
 
 /// Receives a string that nobody needs.
@@ -32,18 +38,30 @@ impl Receive for Nobody {
         Ok(())
     }
 
+    #[inline(always)]
+    fn push_character(&mut self, _: [u8; 4], _: usize) -> Result<(), NoMemory> {
+        Ok(())
+    }
+
     #[expect(unsafe_code, reason = "the trait asks for it")]
     #[inline(always)]
     unsafe fn finish(self) {}
+
+    #[inline(always)]
+    fn abandon(self) {}
 }
 
 /// Appends a string to a text, 16 bytes at a time.
 ///
 /// It writes whole blocks after the end of the text, of which only the first bytes may count, and the next block
 /// overwrites the rest. The text doesn't get longer until [`finish`](Unescaped::finish).
+///
+/// The bytes are taken out of the text for that time, so that where they are, and how many, is in registers.
 pub(in crate::parse) struct Unescaped<'t> {
+    /// The text, which is empty until its bytes are put back.
+    text: &'t mut String,
     /// The bytes of the text. They are only changed after its end.
-    bytes: &'t mut Vec<u8>,
+    bytes: Vec<u8>,
     /// The number of bytes after the end that count already. All of them are initialized.
     added: usize,
 }
@@ -54,50 +72,73 @@ impl<'t> Unescaped<'t> {
     /// # Safety
     ///
     /// `start` is UTF-8.
-    #[expect(unsafe_code, reason = "a `String` has no safe way to write after its end")]
+    #[expect(unsafe_code, reason = "only the caller knows that the bytes are characters")]
     pub(in crate::parse) unsafe fn new(text: &'t mut String, start: &[u8]) -> Result<Unescaped<'t>, NoMemory> {
-        // SAFETY: only UTF-8 is ever added to the bytes, by this function and by `finish`, and the callers of both have
-        // made sure of it. So the text is UTF-8 whenever somebody else looks at it.
-        let bytes = unsafe { text.as_mut_vec() };
-        memory::reserve(bytes, start.len() + 2 * STEP)?;
-        bytes.extend_from_slice(start);
-        Ok(Unescaped { bytes, added: 0 })
+        // SAFETY: the caller has made sure of it.
+        let start = unsafe { str::from_utf8_unchecked(start) };
+        memory::reserve(text, start.len() + 2 * STEP)?;
+        text.push_str(start);
+        let bytes = mem::take(text).into_bytes();
+        Ok(Unescaped { text, bytes, added: 0 })
     }
 
-    /// Makes room for more blocks, and keeps the bytes that count.
-    #[expect(unsafe_code, reason = "a list only keeps what is part of it when it grows")]
-    #[cold]
-    #[inline(never)]
-    fn grow(&mut self) -> Result<(), NoMemory> {
-        let length = self.bytes.len();
-        // SAFETY: `push` has initialized every byte that counts. They stop being part of the text again below, and
-        // nothing looks at it before that.
-        unsafe { self.bytes.set_len(length + self.added) };
-        let grown = memory::reserve(self.bytes, 4 * STEP);
-        self.bytes.truncate(length);
-        grown
+    /// Returns the next [`STEP`] bytes after those that count. Fails if there's no memory for them.
+    #[inline(always)]
+    fn room(&mut self) -> Result<&mut [MaybeUninit<u8>; STEP], NoMemory> {
+        if self.bytes.capacity() - self.bytes.len() < self.added + STEP {
+            let (bytes, grown) = grown(mem::take(&mut self.bytes), self.added);
+            self.bytes = bytes;
+            grown?;
+        }
+        let room = self.bytes.spare_capacity_mut().get_mut(self.added..);
+        room.and_then(|room| room.first_chunk_mut()).ok_or(NoMemory)
     }
 }
 
 impl Receive for Unescaped<'_> {
     #[inline(always)]
     fn push(&mut self, block: &[u8; STEP], length: usize) -> Result<(), NoMemory> {
-        let added = self.added;
-        if self.bytes.capacity() - self.bytes.len() < added + STEP {
-            self.grow()?;
-        }
-        if let Some(room) = self.bytes.spare_capacity_mut().get_mut(added..).and_then(|room| room.first_chunk_mut()) {
-            *room = block.map(MaybeUninit::new);
-            self.added = added + length.min(STEP);
-        }
+        *self.room()? = block.map(MaybeUninit::new);
+        self.added += length.min(STEP);
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn push_character(&mut self, character: [u8; 4], length: usize) -> Result<(), NoMemory> {
+        let [first, second, third, fourth, ..] = self.room()?;
+        [*first, *second, *third, *fourth] = character.map(MaybeUninit::new);
+        self.added += length.min(character.len());
         Ok(())
     }
 
     #[expect(unsafe_code, reason = "only the caller knows that the bytes are characters")]
     #[inline(always)]
-    unsafe fn finish(self) {
+    unsafe fn finish(mut self) {
         let length = self.bytes.len() + self.added;
-        // SAFETY: `push` has initialized every byte that counts, and the caller has made sure that they are UTF-8.
+        // SAFETY: each byte that counts has been written.
         unsafe { self.bytes.set_len(length) };
+        // SAFETY: the bytes were those of a text, and the caller has made sure that the new ones are UTF-8.
+        *self.text = unsafe { String::from_utf8_unchecked(self.bytes) };
     }
+
+    #[expect(unsafe_code, reason = "the standard library has no function that takes the word of another check")]
+    #[inline(always)]
+    fn abandon(self) {
+        // SAFETY: the bytes were those of a text, and none has been added to them.
+        *self.text = unsafe { String::from_utf8_unchecked(self.bytes) };
+    }
+}
+
+/// Makes room for more blocks after `bytes` and the `added` ones, and returns the list with all of them. If there's no
+/// memory for that, it comes back as it was.
+#[expect(unsafe_code, reason = "a list only keeps what is part of it when it grows")]
+#[cold]
+#[inline(never)]
+fn grown(mut bytes: Vec<u8>, added: usize) -> (Vec<u8>, Result<(), NoMemory>) {
+    let length = bytes.len();
+    // SAFETY: each byte that counts has been written. They stop being part of the list again below.
+    unsafe { bytes.set_len(length + added) };
+    let grown = memory::reserve_bytes(&mut bytes, 4 * STEP);
+    bytes.truncate(length);
+    (bytes, grown)
 }

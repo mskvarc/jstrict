@@ -61,10 +61,17 @@ fn grow<T>(list: &mut Vec<T>) -> Result<(), NoMemory> {
 
 /// Makes space for `length` more bytes. If there isn't enough memory to double the list, it asks for an eighth of it on
 /// top of `length`, as [`grow`] does.
-pub(crate) fn reserve(bytes: &mut Vec<u8>, length: usize) -> Result<(), NoMemory> {
+pub(crate) fn reserve_bytes(bytes: &mut Vec<u8>, length: usize) -> Result<(), NoMemory> {
     bytes
         .try_reserve(length)
         .or_else(|_| bytes.try_reserve_exact(length.saturating_add(bytes.len() / 8)))?;
+    Ok(())
+}
+
+/// Like [`reserve_bytes`], for a text.
+pub(crate) fn reserve(text: &mut String, length: usize) -> Result<(), NoMemory> {
+    text.try_reserve(length)
+        .or_else(|_| text.try_reserve_exact(length.saturating_add(text.len() / 8)))?;
     Ok(())
 }
 

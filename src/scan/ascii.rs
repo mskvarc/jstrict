@@ -34,8 +34,17 @@ impl Task for CopyAscii<'_, '_> {
         if from.len() < 64 {
             return copy_short(from, to);
         }
-        let mut copied = 0;
-        for (block, room) in from.as_chunks::<64>().0.iter().zip(to.as_chunks_mut::<64>().0) {
+        // A store over the border of two cache lines waits for both of them, and a long copy that starts in the wrong place
+        // has one in every other step. So the blocks after the first one start where a line does.
+        let line = 64 - to.as_ptr().addr() % 64;
+        if let (Some(block), Some(room)) = (from.first_chunk::<64>(), to.first_chunk_mut::<64>())
+            && !copy_block(block, room)
+        {
+            return 0;
+        }
+        let mut copied = line;
+        let blocks = from.get(line..).unwrap_or_default().as_chunks::<64>().0;
+        for (block, room) in blocks.iter().zip(to.get_mut(line..).unwrap_or_default().as_chunks_mut::<64>().0) {
             if !copy_block(block, room) {
                 return copied;
             }
@@ -74,12 +83,14 @@ fn copy_short(from: &[u8], to: &mut [MaybeUninit<u8>]) -> usize {
 
 /// Copies a block of whole words. Returns whether all of it is ASCII.
 ///
-/// The compiler turns the words into vectors.
+/// The compiler turns the words into vectors. The block is looked at before it's written, because a load waits for a store
+/// right before it when the two addresses have the same lowest twelve bits. That's how two long texts often lie, each at
+/// the start of its own pages.
 #[expect(clippy::inline_always, reason = "it has to become part of a function that is compiled for a level")]
 #[inline(always)]
 fn copy_block<const N: usize>(block: &[u8; N], room: &mut [MaybeUninit<u8>; N]) -> bool {
-    *room = block.map(MaybeUninit::new);
     let all = block.as_chunks::<8>().0.iter().fold(0, |all, &word| all | u64::from_ne_bytes(word));
+    *room = block.map(MaybeUninit::new);
     all & HIGH == 0
 }
 
@@ -96,15 +107,22 @@ mod tests {
 
     /// Copies a text at a level, and compares what it says about the copy with the text.
     #[derive(Clone, Copy)]
-    struct Copies<'t>(&'t [u8]);
+    struct Copies<'t> {
+        /// The text.
+        from: &'t [u8],
+        /// How many bytes after the start of a cache line the copy starts. Miri may put it somewhere else.
+        start: usize,
+    }
 
     impl Task for Copies<'_> {
         type Answer = ();
 
         fn at<L: Level>(self, level: L) {
-            let Copies(from) = self;
-            let mut room = vec![MaybeUninit::new(0xee); from.len() + 3];
-            let copied = CopyAscii { from, to: &mut room }.at(level);
+            let Copies { from, start } = self;
+            let mut room = vec![MaybeUninit::new(0xee); 64 + start + from.len() + 3];
+            let line = room.as_ptr().align_offset(64).min(64);
+            let room = &mut room[line + start..][..from.len() + 3];
+            let copied = CopyAscii { from, to: &mut *room }.at(level);
             let first = from.iter().position(|byte| !byte.is_ascii());
             assert!(copied <= first.unwrap_or(from.len()), "{from:x?}");
             assert_eq!(copied == from.len(), first.is_none(), "{from:x?}");
@@ -121,11 +139,15 @@ mod tests {
     fn a_copy_ends_before_the_first_byte_that_is_not_ascii() {
         for length in (0..if cfg!(miri) { 20 } else { 200 }).chain(if cfg!(miri) { 126..131 } else { 0..0 }) {
             let mut text: Vec<u8> = (0..length).map(|byte| u8::try_from(byte % 128).unwrap()).collect();
-            at_every_level(Copies(&text));
+            at_every_level(Copies {
+                from: &text,
+                start: length % 64,
+            });
             for position in 0..length {
                 for byte in [0x80, 0xff] {
                     let before = mem::replace(&mut text[position], byte);
-                    at_every_level(Copies(&text));
+                    let start = (length + position) % 64;
+                    at_every_level(Copies { from: &text, start });
                     text[position] = before;
                 }
             }

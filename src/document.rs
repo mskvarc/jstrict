@@ -10,6 +10,7 @@ mod checkpoints;
 mod children;
 mod decoded;
 mod lookup;
+mod node_list;
 mod node_ref;
 mod path;
 mod table;
@@ -100,6 +101,7 @@ impl Clone for Document {
 
 impl Document {
     /// The document of the text `source`, for which the parser built `table` and its `large` objects.
+    #[inline]
     pub(crate) fn new(source: String, table: Table, large: Vec<LargeObject>) -> Document {
         Document {
             checkpoints: Checkpoints::new(source.len()),

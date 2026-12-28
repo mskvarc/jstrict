@@ -58,9 +58,15 @@ pub(super) trait Build {
     /// around it again. If no container is open, there's nothing to end.
     fn close(&mut self, innermost: &mut Innermost, end: usize) -> Result<(), NoMemory>;
 
-    /// Returns the list that strings with an escape are decoded into, or `None` if nobody needs them. Then their number
-    /// is 0.
-    fn decoded(&mut self) -> Option<&mut Decoded>;
+    /// Takes out the list that strings with an escape are decoded into, or returns `None` if nobody needs them. Then
+    /// their number is 0. Otherwise the parser puts the list back with [`put_decoded`](Build::put_decoded).
+    ///
+    /// The decoder isn't inlined, and a reference to a part of the builder would keep the compiler from holding the
+    /// others in registers.
+    fn take_decoded(&mut self) -> Option<Decoded>;
+
+    /// Puts back the list that strings with an escape are decoded into.
+    fn put_decoded(&mut self, decoded: Decoded);
 }
 
 /// Why a [`Build`] refuses a value.

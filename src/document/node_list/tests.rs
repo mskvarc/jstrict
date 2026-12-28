@@ -1,21 +1,21 @@
 //! How the list of nodes grows. A text isn't needed for that, only where its nodes start.
 
 use crate::document::{
-    builder::{BYTES_PER_NODE, SAMPLE, TableBuilder},
-    table::NodeKind,
+    node_list::{BYTES_PER_NODE, NodeList, SAMPLE},
+    table::Node,
 };
 
-/// Adds nodes at `starts` to the table of a text of `length` bytes. Returns how many there are, how often the list had
+/// Adds nodes at `starts` to the list of a text of `length` bytes. Returns how many there are, how often the list had
 /// to grow and its capacity at the end.
 fn grown(length: usize, starts: impl Iterator<Item = usize>) -> (usize, usize, usize) {
-    let mut table = TableBuilder::new(length);
-    let (mut capacity, mut times) = (table.nodes.capacity(), 0);
+    let mut list = NodeList::for_text(length);
+    let (mut capacity, mut times) = (list.nodes.capacity(), 0);
     for start in starts {
-        table.add(NodeKind::Null, 0, start, start + 1).unwrap();
-        times += usize::from(table.nodes.capacity() != capacity);
-        capacity = table.nodes.capacity();
+        list.push(Node::NULL, start).unwrap();
+        times += usize::from(list.nodes.capacity() != capacity);
+        capacity = list.nodes.capacity();
     }
-    (table.nodes.len(), times, capacity)
+    (list.nodes.len(), times, capacity)
 }
 
 #[test]

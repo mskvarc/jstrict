@@ -2,9 +2,13 @@
 
 use crate::{
     memory::{self, NoMemory},
-    scan::{ascii::CopyAscii, at_best_level},
+    scan::{
+        ascii::CopyAscii,
+        level::{Level, Task},
+    },
 };
 use alloc::string::String;
+use core::{mem::MaybeUninit, ptr};
 use simdutf8::basic;
 
 /// The number of zero bytes after a text, which is the length of the longest read of the parser.
@@ -34,24 +38,19 @@ impl Padded {
 
     /// Copies `bytes` if they are UTF-8, and returns `None` if they aren't. Fails if the allocation does.
     #[expect(unsafe_code, reason = "the standard library has no function that checks a text while it copies it")]
-    pub(super) fn copy_checked(bytes: &[u8]) -> Result<Option<Padded>, NoMemory> {
-        let mut buffer = memory::list(bytes.len().saturating_add(PADDING))?;
-        let ascii = at_best_level(CopyAscii {
-            from: bytes,
-            to: buffer.spare_capacity_mut(),
-        });
-        // SAFETY: `CopyAscii` has written this many bytes, and there's room for them.
-        unsafe { buffer.set_len(ascii) };
-        if let Some(rest @ [_, ..]) = bytes.get(ascii..) {
-            if basic::from_utf8(rest).is_err() {
-                return Ok(None);
-            }
-            buffer.extend_from_slice(rest);
+    #[expect(clippy::inline_always, reason = "it is part of a function that is compiled for a level")]
+    #[inline(always)]
+    pub(super) fn copy_checked<L: Level>(bytes: &[u8], utf8: Utf8, level: L) -> Result<Option<Padded>, NoMemory> {
+        let length = bytes.len();
+        let mut buffer = memory::list(length.saturating_add(PADDING))?;
+        if copy_with_zeros(bytes, buffer.spare_capacity_mut(), utf8, level).is_none() {
+            return Ok(None);
         }
-        buffer.extend_from_slice(ZEROS.as_bytes());
-        // SAFETY: the buffer has ASCII, then the rest, which is UTF-8 by itself, and then zero bytes.
+        // SAFETY: `copy_with_zeros` has written the text and the zero bytes.
+        unsafe { buffer.set_len(length + PADDING) };
+        // SAFETY: `copy_with_zeros` has found the text to be UTF-8, and zero bytes are too.
         let buffer = unsafe { String::from_utf8_unchecked(buffer) };
-        Ok(Some(Padded { buffer, length: bytes.len() }))
+        Ok(Some(Padded { buffer, length }))
     }
 
     /// Adds the zero bytes to `text`. It only moves if its buffer has too little spare capacity, and then into one that
@@ -63,12 +62,20 @@ impl Padded {
         Ok(Padded { buffer: text, length })
     }
 
+    /// Returns the length of the text without the zero bytes.
+    #[inline]
+    pub(super) fn len(&self) -> usize {
+        self.length
+    }
+
     /// Returns the text without the zero bytes.
+    #[inline]
     pub(super) fn text(&self) -> &str {
         self.buffer.get(..self.length).unwrap_or_default()
     }
 
     /// Lends the parser the text and the zero bytes.
+    #[inline]
     pub(super) fn lend(&self) -> PaddedText<'_> {
         PaddedText {
             length: self.length,
@@ -77,9 +84,67 @@ impl Padded {
     }
 
     /// Removes the zero bytes and returns the text.
+    #[inline]
     pub(super) fn into_text(mut self) -> String {
         self.buffer.truncate(self.length);
         self.buffer
+    }
+}
+
+/// Whether somebody has checked already that some bytes are UTF-8.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Utf8 {
+    /// They are.
+    Known,
+    /// Nobody has.
+    Unknown,
+}
+
+/// Copies `bytes` into the start of `room`, and [`PADDING`] zero bytes after them. Returns all of these if the bytes are
+/// UTF-8. Returns `None` if they aren't, or if there's too little room.
+#[expect(unsafe_code, reason = "the standard library has no safe function that takes the word of another write")]
+#[expect(clippy::inline_always, reason = "it is part of a function that is compiled for a level")]
+#[inline(always)]
+fn copy_with_zeros<'r, L: Level>(bytes: &[u8], room: &'r mut [MaybeUninit<u8>], utf8: Utf8, level: L) -> Option<&'r [u8]> {
+    let (copy, behind) = room.split_at_mut_checked(bytes.len())?;
+    *behind.first_chunk_mut::<PADDING>()? = [MaybeUninit::new(0); PADDING];
+    let ascii = CopyAscii { from: bytes, to: copy }.at(level);
+    if let Some(rest @ [_, ..]) = bytes.get(ascii..) {
+        if utf8 == Utf8::Unknown && basic::from_utf8(rest).is_err() {
+            return None;
+        }
+        for (byte, room) in rest.iter().zip(copy.get_mut(ascii..)?) {
+            room.write(*byte);
+        }
+    }
+    let written = ptr::from_ref(room.get(..bytes.len() + PADDING)?);
+    // SAFETY: the bytes and the zero bytes after them have been written above, and they are all that this slice has. A
+    // `MaybeUninit<u8>` has the layout of a `u8`.
+    Some(unsafe { &*(written as *const [u8]) })
+}
+
+/// Room on the stack for a text of at most [`LONGEST`](StackRoom::LONGEST) bytes, so that it doesn't take an allocation.
+pub(super) struct StackRoom([MaybeUninit<u8>; StackRoom::LONGEST + PADDING]);
+
+impl StackRoom {
+    /// The length of the longest text that fits. A larger room would have to be made in steps of a page.
+    pub(super) const LONGEST: usize = 2048;
+
+    /// Creates a room without a text.
+    #[inline]
+    pub(super) fn new() -> StackRoom {
+        StackRoom([MaybeUninit::uninit(); StackRoom::LONGEST + PADDING])
+    }
+
+    /// Copies `bytes` if they are UTF-8. Returns `None` if they aren't, or if there are too many.
+    #[expect(clippy::inline_always, reason = "it is part of a function that is compiled for a level")]
+    #[inline(always)]
+    pub(super) fn copy_checked<L: Level>(&mut self, bytes: &[u8], utf8: Utf8, level: L) -> Option<PaddedText<'_>> {
+        let copy = copy_with_zeros(bytes, &mut self.0, utf8, level)?;
+        Some(PaddedText {
+            length: bytes.len(),
+            bytes: copy,
+        })
     }
 }
 
@@ -112,7 +177,7 @@ impl<'a> CopiedText<'a> {
     #[inline]
     pub(super) fn new(text: &'a str) -> Result<CopiedText<'a>, NoMemory> {
         let mut bytes = [0; LONGEST_SHORT + PADDING];
-        let copy = match PaddedText::copy_to(&mut bytes, text.as_bytes()) {
+        let copy = match PaddedText::copy_to(&mut bytes, text) {
             Some(_) => Copied::Short(bytes),
             None => Copied::Long(Padded::copy(text)?),
         };
@@ -148,10 +213,11 @@ impl Default for CopiedText<'_> {
     }
 }
 
-/// A text with at least [`PADDING`] zero bytes after it, in a buffer that nothing changes in the meantime.
+/// A text in UTF-8 with at least [`PADDING`] zero bytes after it, in a buffer that nothing changes in the meantime.
 ///
-/// Only this file creates one, from a [`Padded`] or a [`CopiedText`], or in a buffer that the caller lends to
-/// [`copy_to`](PaddedText::copy_to). The memory safety of the parser depends on that.
+/// Only this file creates one, from a [`Padded`], a [`CopiedText`] or a [`StackRoom`], or in a buffer that the caller lends to
+/// [`copy_to`](PaddedText::copy_to). The memory safety of the parser depends on that, and so do the strings that it
+/// decodes.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct PaddedText<'t> {
     /// The length of the text without the zero bytes.
@@ -163,9 +229,9 @@ pub(super) struct PaddedText<'t> {
 impl<'t> PaddedText<'t> {
     /// Copies `text` into `room`. Returns `None` if it doesn't fit in there together with the zero bytes.
     #[inline]
-    pub(super) fn copy_to(room: &'t mut [u8], text: &[u8]) -> Option<PaddedText<'t>> {
+    pub(super) fn copy_to(room: &'t mut [u8], text: &str) -> Option<PaddedText<'t>> {
         let (copy, behind) = room.split_at_mut_checked(text.len())?;
-        copy.copy_from_slice(text);
+        copy.copy_from_slice(text.as_bytes());
         *behind.first_chunk_mut::<PADDING>()? = [0; PADDING];
         Some(PaddedText {
             length: text.len(),
@@ -186,7 +252,10 @@ impl<'t> PaddedText<'t> {
 
 #[cfg(test)]
 mod tests {
-    use crate::parse::padded::{PADDING, Padded, PaddedText};
+    use crate::{
+        parse::padded::{PADDING, Padded, PaddedText, Utf8},
+        scan::baseline,
+    };
     use alloc::{string::String, vec};
 
     #[test]
@@ -205,12 +274,12 @@ mod tests {
             let (start, end) = ("a".repeat(start), "b".repeat(end));
             for middle in ["", "\u{e9}", "\u{1f600}\u{7ff}"] {
                 let text = [&start, middle, &end].concat();
-                let copy = Padded::copy_checked(text.as_bytes()).unwrap().unwrap();
+                let copy = Padded::copy_checked(text.as_bytes(), Utf8::Unknown, baseline()).unwrap().unwrap();
                 assert_eq!(copy.text(), text);
                 assert_eq!(copy.lend().bytes()[text.len()..], [0; PADDING]);
             }
             let wrong = [start.as_bytes(), b"\xff", end.as_bytes()].concat();
-            assert!(Padded::copy_checked(&wrong).unwrap().is_none());
+            assert!(Padded::copy_checked(&wrong, Utf8::Unknown, baseline()).unwrap().is_none());
         }
     }
 
@@ -219,13 +288,13 @@ mod tests {
         for spare in 0..3 {
             let mut room = [b'x'; 3 + PADDING + 2];
             let room = &mut room[..3 + PADDING + spare];
-            let copy = PaddedText::copy_to(room, b"[1]").unwrap();
+            let copy = PaddedText::copy_to(room, "[1]").unwrap();
             assert_eq!(copy.len(), 3);
             assert_eq!(copy.bytes()[..3], *b"[1]");
             assert_eq!(copy.bytes()[3..3 + PADDING], [0; PADDING]);
         }
         for length in 0..3 + PADDING {
-            assert!(PaddedText::copy_to(&mut [0; 3 + PADDING][..length], b"[1]").is_none(), "{length}");
+            assert!(PaddedText::copy_to(&mut [0; 3 + PADDING][..length], "[1]").is_none(), "{length}");
         }
     }
 

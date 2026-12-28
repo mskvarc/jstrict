@@ -1,8 +1,11 @@
 //! The levels of `x86_64`.
 //!
-//! Every CPU has SSE2, so [`Sse2`] can be used anywhere. The other two only exist where `choice` has asked the CPU, or
-//! where the whole build is for a CPU that has their instructions. Then the CPU isn't asked at all, and that level is
-//! the baseline.
+//! Every CPU has SSE2, so [`Sse2`] can be used anywhere. An [`Avx2`] only exists where `choice` has asked the CPU, or
+//! where the whole build is for a CPU that has its instructions. Then the CPU isn't asked at all, and that level is the
+//! baseline.
+//!
+//! There's no level for what came between the two. SSSE3, SSE4.1 and SSE4.2 make no text faster to read, and each level is
+//! another copy of the parser.
 
 mod avx2;
 pub(super) mod choice;
@@ -18,30 +21,14 @@ use crate::scan::{
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Sse2;
 
-/// The level of a CPU with SSSE3, SSE4.1, SSE4.2 and POPCNT, as most have been since about 2010.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Sse42(());
-
 /// The level of a CPU with AVX2, BMI1, BMI2, LZCNT, MOVBE and FMA, as most have been since about 2013.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Avx2(());
 
-impl Sse42 {
-    /// # Safety
-    ///
-    /// The CPU has every instruction that the type names.
-    #[expect(unsafe_code, reason = "the level is the proof that the CPU has its instructions")]
-    #[inline]
-    unsafe fn assume_present() -> Sse42 {
-        Sse42(())
-    }
-}
-
 impl Avx2 {
     /// # Safety
     ///
-    /// The CPU has every instruction that the type names, and those of [`Sse42`]. The operating system keeps the
-    /// registers of AVX.
+    /// The CPU has every instruction that the type names and all of SSE. The operating system keeps the registers of AVX.
     #[expect(unsafe_code, reason = "the level is the proof that the CPU has its instructions")]
     #[inline]
     unsafe fn assume_present() -> Avx2 {
@@ -56,15 +43,6 @@ impl Level for Sse2 {
     }
 }
 
-impl Level for Sse42 {
-    #[expect(unsafe_code, reason = "a function for a feature is only safe to call where the CPU has it")]
-    #[inline]
-    fn run<T: Task>(self, task: T) -> T::Answer {
-        // SAFETY: an `Sse42` only exists where the CPU has these instructions.
-        unsafe { with_sse42(self, task) }
-    }
-}
-
 impl Level for Avx2 {
     #[expect(unsafe_code, reason = "a function for a feature is only safe to call where the CPU has it")]
     #[inline]
@@ -72,13 +50,6 @@ impl Level for Avx2 {
         // SAFETY: an `Avx2` only exists where the CPU has these instructions.
         unsafe { with_avx2(self, task) }
     }
-}
-
-/// Does `task` with the instructions of [`Sse42`] all through.
-#[inline(never)]
-#[target_feature(enable = "ssse3,sse4.1,sse4.2,popcnt")]
-fn with_sse42<T: Task>(level: Sse42, task: T) -> T::Answer {
-    task.at(level)
 }
 
 /// Does `task` with the instructions of [`Avx2`] all through.
@@ -90,26 +61,6 @@ fn with_avx2<T: Task>(level: Avx2, task: T) -> T::Answer {
 
 /// `sse2` marks each byte that [`StringScan`] calls a stop and no other, and the lowest mark belongs to the first one.
 impl StringScan for Sse2 {
-    const VALUES_IN_BLOCKS: bool = true;
-
-    #[inline]
-    fn stop_in_16(self, block: &[u8; 16]) -> Option<usize> {
-        sse2::stop_in_block(block)
-    }
-
-    #[inline]
-    fn stop_in_32(self, block: &[u8; 32]) -> Option<usize> {
-        sse2::stop_in_32(block)
-    }
-
-    #[inline]
-    fn stop_in_64(self, block: &[u8; 64]) -> Option<usize> {
-        sse2::stop_in_64(block)
-    }
-}
-
-/// Nothing after SSE2 finds these bytes faster in 16 bytes.
-impl StringScan for Sse42 {
     const VALUES_IN_BLOCKS: bool = true;
 
     #[inline]
@@ -167,14 +118,6 @@ impl StructureScan for Sse2 {
     fn marks_in_64(self, block: &[u8; 64]) -> Marks {
         // SAFETY: `scan` declares this module only for targets that have SSE2.
         unsafe { sse2::structure(sse2::in_four(block)) }
-    }
-}
-
-/// Nothing after SSE2 finds these bytes faster in 16 bytes.
-impl StructureScan for Sse42 {
-    #[inline]
-    fn marks_in_64(self, block: &[u8; 64]) -> Marks {
-        Sse2.marks_in_64(block)
     }
 }
 

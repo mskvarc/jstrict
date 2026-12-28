@@ -10,7 +10,7 @@
 use crate::scan::portable::Portable;
 use crate::scan::{
     level::{Level, Task},
-    x86_64::{Avx2, Sse2, Sse42},
+    x86_64::{Avx2, Sse2},
 };
 use core::{
     arch::x86_64::{__cpuid, _xgetbv, CpuidResult},
@@ -32,20 +32,12 @@ const ALWAYS_AVX2: bool = cfg!(all(
 const UNKNOWN: u8 = 0;
 /// The CPU has the instructions of [`Sse2`].
 const SSE2: u8 = 1;
-/// The CPU has the instructions of [`Sse42`].
-const SSE42: u8 = 2;
 /// The CPU has the instructions of [`Avx2`].
-const AVX2: u8 = 3;
+const AVX2: u8 = 2;
 
 /// The highest level that the build allows. `--cfg jstrict_level="..."` sets it, which is how the tests and the
-/// benchmarks reach the lower ones.
-const HIGHEST: u8 = if cfg!(jstrict_level = "sse2") {
-    SSE2
-} else if cfg!(jstrict_level = "sse42") {
-    SSE42
-} else {
-    AVX2
-};
+/// benchmarks reach the lower one.
+const HIGHEST: u8 = if cfg!(jstrict_level = "sse2") { SSE2 } else { AVX2 };
 
 /// What the CPU has answered. No other memory depends on it, so `Relaxed` is enough everywhere.
 static ANSWER: AtomicU8 = AtomicU8::new(UNKNOWN);
@@ -60,8 +52,6 @@ pub(crate) fn at_best_level<T: Task>(task: T) -> T::Answer {
     match highest() {
         // SAFETY: the CPU has said that it has these instructions.
         AVX2 => unsafe { Avx2::assume_present() }.run(task),
-        // SAFETY: the CPU has said that it has these instructions.
-        SSE42 => unsafe { Sse42::assume_present() }.run(task),
         _ => Sse2.run(task),
     }
 }
@@ -72,10 +62,6 @@ pub(crate) fn at_best_level<T: Task>(task: T) -> T::Answer {
 pub(crate) fn at_every_level<T: Task + Copy>(task: T) {
     Portable.run(task);
     Sse2.run(task);
-    if highest() >= SSE42 {
-        // SAFETY: the CPU has said that it has these instructions.
-        unsafe { Sse42::assume_present() }.run(task);
-    }
     if highest() >= AVX2 {
         // SAFETY: the CPU has said that it has these instructions.
         unsafe { Avx2::assume_present() }.run(task);
@@ -112,17 +98,13 @@ fn present() -> u8 {
     }
     let highest_leaf = leaf(0).eax;
     let basic = leaf(1).ecx;
-    // SSSE3, SSE4.1, SSE4.2 and POPCNT.
-    if !has(basic, &[9, 19, 20, 23]) {
+    // SSSE3, FMA, SSE4.1, SSE4.2, MOVBE, POPCNT, OSXSAVE and AVX.
+    if highest_leaf < 7 || !has(basic, &[9, 12, 19, 20, 22, 23, 27, 28]) || !keeps_the_registers_of_avx() {
         return SSE2;
-    }
-    // FMA, MOVBE, OSXSAVE and AVX.
-    if highest_leaf < 7 || !has(basic, &[12, 22, 27, 28]) || !keeps_the_registers_of_avx() {
-        return SSE42;
     }
     let extended = if leaf(0x8000_0000).eax > 0x8000_0000 { leaf(0x8000_0001).ecx } else { 0 };
     // BMI1, AVX2 and BMI2, and then LZCNT.
-    if has(leaf(7).ebx, &[3, 5, 8]) && has(extended, &[5]) { AVX2 } else { SSE42 }
+    if has(leaf(7).ebx, &[3, 5, 8]) && has(extended, &[5]) { AVX2 } else { SSE2 }
 }
 
 /// Whether all of these bits are set in `register`.
@@ -205,7 +187,7 @@ mod tests {
     /// that runs, and a build for any CPU has to agree with the standard library.
     #[test]
     fn the_level_is_the_one_that_the_cpu_and_the_build_have() {
-        if cfg!(any(jstrict_level = "sse2", jstrict_level = "sse42", jstrict_level = "avx2")) {
+        if cfg!(any(jstrict_level = "sse2", jstrict_level = "avx2")) {
             assert_eq!(highest(), HIGHEST);
         }
         #[cfg(feature = "std")]

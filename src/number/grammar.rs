@@ -5,7 +5,7 @@
 //! [`parts`] follows it over any [`Cursor`], and [`end`] is for who only wants to know where the number ends. The parser has
 //! a cursor for a text with zero bytes after it, which doesn't need a check. [`measure`] reads a text on its own.
 
-#![expect(clippy::inline_always, reason = "the reader of a type goes over an integer in fewer steps than a call takes")]
+#![expect(clippy::inline_always, reason = "the parser goes over most numbers in fewer steps than a call takes")]
 
 use crate::scan;
 
@@ -41,7 +41,7 @@ pub(crate) struct Parts<C> {
 
 /// Returns the position after the number that starts at `start`, or as an error the first position whose byte a number
 /// can't have there.
-#[inline]
+#[inline(always)]
 pub(crate) fn end<C: Cursor>(start: C) -> Result<C, C> {
     parts(start).map(|parts| parts.end)
 }
@@ -51,7 +51,7 @@ pub(crate) fn end<C: Cursor>(start: C) -> Result<C, C> {
 ///
 /// A number ends where nothing more can belong to it, so `01` starts with the number `0`. If the text ends inside a
 /// number, the fault is at the end of the text.
-#[inline]
+#[inline(always)]
 pub(crate) fn parts<C: Cursor>(start: C) -> Result<Parts<C>, C> {
     let (whole, whole_end) = whole(start)?;
     let (mut fraction, mut fraction_end) = (whole_end, whole_end);
@@ -92,7 +92,7 @@ fn whole<C: Cursor>(start: C) -> Result<(C, C), C> {
 }
 
 /// Returns the position after the digits at `start`. There has to be at least one.
-#[inline]
+#[inline(always)]
 fn digits<C: Cursor>(start: C) -> Result<C, C> {
     if start.byte().is_ascii_digit() { Ok(start.skip_digits()) } else { Err(start) }
 }

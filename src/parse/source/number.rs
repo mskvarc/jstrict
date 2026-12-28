@@ -1,20 +1,22 @@
 //! Moves the parser forward inside a number, whose grammar is in `number`.
 
+#![expect(clippy::inline_always, reason = "the parser goes over most numbers in fewer steps than a call takes")]
+
 use crate::{number::grammar::Cursor, parse::source::Byte, scan};
 
 impl Cursor for Byte<'_> {
-    #[inline]
+    #[inline(always)]
     fn byte(self) -> u8 {
         self.value
     }
 
-    #[inline]
+    #[inline(always)]
     fn step(self) -> Self {
         Byte::at(self.behind())
     }
 
     #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
-    #[inline]
+    #[inline(always)]
     fn skip_digits(self) -> Self {
         let mut place = self.place;
         loop {
@@ -28,7 +30,7 @@ impl Cursor for Byte<'_> {
     }
 
     #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
-    #[inline]
+    #[inline(always)]
     fn skip_many_digits(self) -> Self {
         let mut place = self.place;
         loop {

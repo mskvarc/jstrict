@@ -11,6 +11,7 @@ use crate::{
     parse::build::{Build, Innermost, Refusal},
     value::{Room, Value, ValueBuilder},
 };
+use core::mem;
 
 /// A value that's being built from a text.
 pub(in crate::parse) struct ValueOfText<'a> {
@@ -95,7 +96,12 @@ impl Build for ValueOfText<'_> {
     }
 
     #[inline]
-    fn decoded(&mut self) -> Option<&mut Decoded> {
-        Some(&mut self.decoded)
+    fn take_decoded(&mut self) -> Option<Decoded> {
+        Some(mem::take(&mut self.decoded))
+    }
+
+    #[inline]
+    fn put_decoded(&mut self, decoded: Decoded) {
+        self.decoded = decoded;
     }
 }

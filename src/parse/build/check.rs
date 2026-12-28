@@ -103,9 +103,12 @@ impl Build for Check {
     }
 
     #[inline]
-    fn decoded(&mut self) -> Option<&mut Decoded> {
+    fn take_decoded(&mut self) -> Option<Decoded> {
         None
     }
+
+    #[inline]
+    fn put_decoded(&mut self, _: Decoded) {}
 }
 
 #[cfg(test)]

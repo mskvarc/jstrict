@@ -84,12 +84,24 @@ impl<'a, L: Level> Tokens<'a, L> {
     /// or, if something else comes first, the backslash of an escape or the byte that can't be in a string.
     #[inline(always)]
     pub(super) fn string_end(self, quote: Byte<'a>) -> Byte<'a> {
+        self.string_place(quote).byte()
+    }
+
+    /// Returns the place of what [`Tokens::string_end`] returns.
+    #[inline(always)]
+    pub(super) fn string_place(self, quote: Byte<'a>) -> Place<'a> {
         quote.behind().string_end(self.level)
     }
 
     /// Like [`Tokens::string_end`], for a key, whose length is easy to predict.
     #[inline(always)]
     pub(super) fn key_end(self, quote: Byte<'a>) -> Byte<'a> {
+        self.key_place(quote).byte()
+    }
+
+    /// Returns the place of what [`Tokens::key_end`] returns.
+    #[inline(always)]
+    pub(super) fn key_place(self, quote: Byte<'a>) -> Place<'a> {
         quote.behind().key_end(self.level)
     }
 

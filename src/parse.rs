@@ -19,6 +19,7 @@ mod error;
 mod escape;
 mod expected;
 mod fault;
+mod faultless;
 mod limits;
 mod options;
 mod padded;

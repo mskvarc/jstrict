@@ -1,5 +1,8 @@
 //! What the parser refuses in addition to what the grammar does.
 
+/// If the caller limits the depth or the values, the nodes only get space up front for this many bytes of text.
+const LIMITED: usize = 4096;
+
 /// The limits of one parse.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Limits {
@@ -36,6 +39,11 @@ impl Limits {
     /// whole text up front.
     pub(super) fn need_counting(self) -> bool {
         self.max_depth.is_some() || self.max_values.is_some()
+    }
+
+    /// Returns the length that a text of `length` bytes is expected to be read up to.
+    pub(super) fn expected_length(self, length: usize) -> usize {
+        if self.need_counting() { length.min(LIMITED) } else { length }
     }
 
     /// Whether the caller refuses something that only the nodes of the text can show.

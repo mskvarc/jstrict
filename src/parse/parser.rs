@@ -48,7 +48,20 @@ pub(super) fn value<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, mut token: By
         let mut behind = match token.value() {
             b'"' => {
                 start(source, build, token)?;
-                string(tokens, build, token)?
+                let end = tokens.string_place(token);
+                // In a text without spaces that's what nearly every string is followed by, and one comparison finds it.
+                if let (Some(container), Some(next)) = (open.container(), end.quote_behind_string()) {
+                    let start = source.offset(token.place());
+                    build
+                        .string(token.quoted(end.byte()), start, source.offset(end) + 1)
+                        .map_err(|_| source.no_memory(start))?;
+                    token = match container {
+                        Container::Object => key(tokens, build, &open, next)?,
+                        Container::Array => next,
+                    };
+                    continue;
+                }
+                string(tokens, build, token, end.byte())?
             }
             b'{' => {
                 let first = begin(tokens, build, &mut open, Container::Object, token)?;
@@ -141,7 +154,14 @@ fn key<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, open: &Inne
         return Err(no_key(source, quote, open.children()));
     }
     let start = source.offset(quote.place());
-    let end = tokens.key_end(quote);
+    let end = tokens.key_place(quote);
+    if let Some(value) = end.value_behind_key() {
+        build
+            .key(quote.quoted(end.byte()), start, source.offset(end) + 1)
+            .map_err(|_| source.no_memory(start))?;
+        return Ok(value);
+    }
+    let end = end.byte();
     let behind = if end.value() == b'"' {
         let behind = end.behind();
         build
@@ -156,12 +176,12 @@ fn key<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, open: &Inne
     tokens.colon(behind)
 }
 
-/// Reads a string that is a value (section 7). Returns the place after it.
+/// Reads a string that is a value (section 7), where `end` is what [`Tokens::string_end`] has returned for it. Returns
+/// the place after it.
 #[inline(always)]
-fn string<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, quote: Byte<'a>) -> Result<Place<'a>, Stopped> {
+fn string<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, quote: Byte<'a>, end: Byte<'a>) -> Result<Place<'a>, Stopped> {
     let source = tokens.source();
     let start = source.offset(quote.place());
-    let end = tokens.string_end(quote);
     if end.value() == b'"' {
         let behind = end.behind();
         build
@@ -180,11 +200,14 @@ fn string<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, quote: B
 #[inline(always)]
 fn unescape<'a, B: Build, L: Level>(tokens: Tokens<'a, L>, build: &mut B, quote: Byte<'a>, stop: Byte<'a>) -> Result<(u32, Place<'a>), Stopped> {
     let source = tokens.source();
-    let Some(decoded) = build.decoded() else {
+    let Some(mut decoded) = build.take_decoded() else {
         return Ok((0, tokens.skip_escapes(stop)?));
     };
-    let behind = tokens.unescape(quote, stop, decoded.text_mut())?;
-    match decoded.finish() {
+    let behind = tokens.unescape(quote, stop, decoded.text_mut());
+    let string = decoded.finish();
+    build.put_decoded(decoded);
+    let behind = behind?;
+    match string {
         Ok(string) => Ok((string, behind)),
         Err(NoMemory) => Err(source.no_memory(source.offset(behind))),
     }

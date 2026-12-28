@@ -16,6 +16,10 @@ use core::{
 /// The number of bytes from one checkpoint to the next.
 const STEP: usize = 1024;
 
+/// How long a text has to be to get checkpoints. Counting through a shorter one takes no longer than the allocation of
+/// the list, which every document would pay for.
+const NEEDED_FROM: usize = 4 * STEP;
+
 /// What comes before each checkpoint of a text, in the order of the text.
 ///
 /// Most documents are never asked for a line, so a checkpoint is only filled in when it's first needed. That happens
@@ -23,8 +27,8 @@ const STEP: usize = 1024;
 /// which of them writes one, or how often.
 #[derive(Default)]
 pub(super) struct Checkpoints {
-    /// The first one is [`STEP`] bytes into the text. If there's no memory for the list, it stays empty, and every
-    /// position is counted from the start.
+    /// The first one is [`STEP`] bytes into the text. In a short text, or if there's no memory for the list, it stays
+    /// empty, and every position is counted from the start.
     found: Vec<Checkpoint>,
 }
 
@@ -39,7 +43,11 @@ struct Checkpoint {
 
 impl Checkpoints {
     /// Creates the checkpoints for a text of `length` bytes.
+    #[inline]
     pub(super) fn new(length: usize) -> Checkpoints {
+        if length < NEEDED_FROM {
+            return Checkpoints::default();
+        }
         let Ok(mut found) = memory::list(length / STEP) else {
             return Checkpoints::default();
         };

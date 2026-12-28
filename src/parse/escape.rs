@@ -36,6 +36,7 @@ impl<'a, R: Receive> Task for Decode<'a, R> {
         clippy::inline_always,
         reason = "a function that takes a level has to be part of the one that is compiled for it"
     )]
+    #[expect(unsafe_code, reason = "the bytes come from a text")]
     #[inline(always)]
     fn at<L: Level>(self, level: L) -> Result<Place<'a>, Stopped> {
         let Decode {
@@ -43,52 +44,56 @@ impl<'a, R: Receive> Task for Decode<'a, R> {
             stop,
             receiver: mut string,
         } = self;
-        let mut next = stop;
-        loop {
-            if next.value() != b'\\' {
-                let plain = next.place().plain(level);
-                string
-                    .push(plain.block, plain.length)
-                    .map_err(|NoMemory| source.no_memory(source.offset(next.place())))?;
-                next = plain.behind;
-                if plain.length == plain.block.len() {
-                    continue;
-                }
-            }
-            match next.value() {
-                b'"' => {
-                    end(string);
-                    return Ok(next.behind());
-                }
-                b'\\' => {
-                    let (block, length, behind) = if let Some((character, behind)) = next.place().short_escape() {
-                        ([character, 0, 0, 0], 1, behind)
-                    } else if let Some((character, behind)) = next.place().unicode_escape() {
-                        let mut block = [0; 4];
-                        let length = character.encode_utf8(&mut block).len();
-                        (block, length, behind)
-                    } else {
-                        return Err(source.stop(fault(source, source.offset(next.place()))));
-                    };
-                    let [b0, b1, b2, b3] = block;
-                    let block = [b0, b1, b2, b3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-                    string.push(&block, length).map_err(|NoMemory| source.no_memory(source.offset(next.place())))?;
-                    next = behind.byte();
-                }
-                _ => return Err(source.stop_at(Expected::StringCharacter, next.place())),
-            }
+        let end = decode(source, stop, &mut string, level);
+        if end.is_ok() {
+            // SAFETY: the string is made of characters. Between two escapes there are whole ones, because the text is
+            // UTF-8 and a backslash or a quotation mark is never a part of another character. In between is one byte of
+            // ASCII, or what `encode_utf8` has written.
+            unsafe { string.finish() };
+        } else {
+            string.abandon();
         }
+        end
     }
 }
 
-/// Appends the whole string.
-#[expect(unsafe_code, reason = "the bytes come from a text")]
-#[inline]
-fn end<R: Receive>(string: R) {
-    // SAFETY: the string is made of characters. Between two escapes there are whole ones, because the text is UTF-8 and a
-    // backslash or a quotation mark is never a part of another character. In between is one byte of ASCII, or what
-    // `encode_utf8` has written.
-    unsafe { string.finish() };
+/// Decodes the rest of a string from `stop` on, and passes it to `string`. Returns the place after its closing quotation
+/// mark.
+#[expect(
+    clippy::inline_always,
+    reason = "a function that takes a level has to be part of the one that is compiled for it"
+)]
+#[inline(always)]
+fn decode<'a, R: Receive, L: Level>(source: Source<'a>, stop: Byte<'a>, string: &mut R, level: L) -> Result<Place<'a>, Stopped> {
+    let mut next = stop;
+    loop {
+        let place = next.place();
+        let no_memory = |NoMemory| source.no_memory(source.offset(place));
+        match next.value() {
+            b'"' => return Ok(next.behind()),
+            b'\\' => {
+                if let Some((character, behind)) = place.short_escape() {
+                    string.push_character([character, 0, 0, 0], 1).map_err(no_memory)?;
+                    next = behind.byte();
+                } else if let Some((character, behind)) = place.unicode_escape() {
+                    let mut bytes = [0; 4];
+                    let length = character.encode_utf8(&mut bytes).len();
+                    string.push_character(bytes, length).map_err(no_memory)?;
+                    next = behind.byte();
+                } else {
+                    return Err(source.stop(fault(source, source.offset(place))));
+                }
+            }
+            _ => {
+                let plain = place.plain(level);
+                if plain.length == 0 {
+                    return Err(source.stop_at(Expected::StringCharacter, place));
+                }
+                string.push(plain.block, plain.length).map_err(no_memory)?;
+                next = plain.behind;
+            }
+        }
+    }
 }
 
 /// Returns the fault of the escape whose backslash is at `start`.

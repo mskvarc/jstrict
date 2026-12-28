@@ -15,7 +15,7 @@ use crate::{
         build::Check,
         fault::Stopped,
         limits::Limits,
-        padded::{PADDING, Padded, PaddedText},
+        padded::{Padded, StackRoom, Utf8},
         parser,
         source::{Byte, Place, Reading, Source},
         token::{self, Behind, Literal, Tokens},
@@ -28,36 +28,20 @@ use crate::{
     },
 };
 use alloc::string::String;
-use simdutf8::basic;
 
 mod number;
-
-/// The longest text, in bytes, that's copied to the stack. For such a text an allocation would take a good part of the
-/// time that it takes to read it.
-const SHORT: usize = 256;
-
-/// The same for a room that takes less time to clear.
-const SHORTER: usize = 64;
 
 /// Runs `read` with a cursor at the start of a text. Returns `None` if `read` does, if the bytes aren't UTF-8 or too many,
 /// or if there's no memory for them.
 #[inline]
 pub(crate) fn read_text<T>(bytes: &[u8], read: impl FnOnce(TextCursor<'_>) -> Option<T>) -> Option<T> {
     // There's only one call of `read`, whatever the text is copied to, because it can be a lot of code.
-    let (mut shorter, mut short): ([u8; SHORTER + PADDING], [u8; SHORT + PADDING]);
-    let long;
-    let text = if bytes.len() <= SHORT {
-        let is_utf8 = bytes.is_ascii() || basic::from_utf8(bytes).is_ok();
-        let room: &mut [u8] = if bytes.len() <= SHORTER {
-            shorter = [0; SHORTER + PADDING];
-            &mut shorter
-        } else {
-            short = [0; SHORT + PADDING];
-            &mut short
-        };
-        PaddedText::copy_to(room, bytes).filter(|_| is_utf8)?
+    let (mut room, long);
+    let text = if bytes.len() <= StackRoom::LONGEST {
+        room = StackRoom::new();
+        room.copy_checked(bytes, Utf8::Unknown, baseline())?
     } else if bytes.len() <= Limits::NONE.longest as usize {
-        long = Padded::copy_checked(bytes).ok()??;
+        long = Padded::copy_checked(bytes, Utf8::Unknown, baseline()).ok()??;
         long.lend()
     } else {
         return None;
@@ -320,7 +304,7 @@ impl<'a> TextCursor<'a> {
 #[inline(never)]
 fn plain_string_end(quote: Byte<'_>) -> Option<Byte<'_>> {
     (quote.value() == b'"')
-        .then(|| quote.behind().string_end(baseline()))
+        .then(|| quote.behind().string_end(baseline()).byte())
         .filter(|end| end.value() == b'"')
 }
 
@@ -328,7 +312,7 @@ fn plain_string_end(quote: Byte<'_>) -> Option<Byte<'_>> {
 #[inline(never)]
 fn plain_key_end(quote: Byte<'_>) -> Option<Byte<'_>> {
     (quote.value() == b'"')
-        .then(|| quote.behind().key_end(baseline()))
+        .then(|| quote.behind().key_end(baseline()).byte())
         .filter(|end| end.value() == b'"')
 }
 

@@ -3,8 +3,8 @@
 use crate::parse::{
     ParseErrorKind,
     limits::{DuplicateKeys, Limits},
-    padded::PADDING,
-    read::{SHORT, check_value, check_value_in_bytes, check_value_owned, read_document, read_document_owned, read_value},
+    padded::{PADDING, StackRoom},
+    read::{check_value, check_value_in_bytes, check_value_owned, read_document, read_document_owned, read_value},
 };
 use alloc::string::String;
 
@@ -28,7 +28,7 @@ fn the_text_comes_back_as_it_was() {
 /// Texts around the length from which on the check leaves the stack.
 #[test]
 fn a_check_has_the_faults_of_a_value_and_no_whitespace() {
-    for length in [1, SHORT - 1, SHORT, SHORT + 1, 5_000] {
+    for length in [1, StackRoom::LONGEST - 1, StackRoom::LONGEST, StackRoom::LONGEST + 1, 5_000] {
         let value = "7".repeat(length);
         for text in [value.clone(), [" \n", &value].concat(), [&value, "\r\t "].concat(), [" ", &value, " "].concat()] {
             assert_eq!(
@@ -51,7 +51,7 @@ fn a_check_has_the_faults_of_a_value_and_no_whitespace() {
 
 #[test]
 fn a_text_with_room_to_spare_is_checked_where_it_is() {
-    for length in [0, SHORT, 100_000] {
+    for length in [0, StackRoom::LONGEST, 100_000] {
         let mut text = String::with_capacity(length + 2 + PADDING);
         text.push('[');
         text.extend((0..length).map(|_| ' '));
