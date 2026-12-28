@@ -316,6 +316,25 @@ mod tests {
             check(&format!(",\"{text}\":"), |room| room.key(Comma::Present, text));
             check(&format!(",\"{text}\\n\":"), |room| room.key(Comma::Present, &format!("{text}\n")));
         }
+        for name in [
+            "",
+            "a",
+            "abcdefg",
+            "abcdefgh",
+            "abcdefghi",
+            "abcdefghijklmnopq",
+            "abcdefghijklmnopqrstuvwxyz_\u{e9}678",
+            "abcdefghijklmnopqrstuvwxyz_12345678",
+        ] {
+            check(&format!("\"{name}\":"), |room| room.name(Comma::Absent, name));
+            check(&format!(",\"{name}\":"), |room| room.name(Comma::Present, name));
+        }
+        // An escape in the first word, in a later one and behind the last one.
+        for name in ["\"a", "abcdefghi\\", "abcdefghijklmnop\n", "\u{1f}"] {
+            let mut escaped = Room::behind(Vec::new());
+            escaped.key(Comma::Present, name);
+            check(&escaped.into_string().unwrap(), |room| room.name(Comma::Present, name));
+        }
         check("[]", |room| room.ascii(*b"[]"));
         // Escapes that take much more room than the text, behind a part without any and at its beginning, and characters that a
         // block ends in.

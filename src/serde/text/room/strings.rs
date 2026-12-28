@@ -5,6 +5,7 @@
 //! what a string of up to [`MEDIUM`] bytes needs, and each of the others is the last thing that its caller does.
 
 use crate::{
+    scan::stop,
     serde::text::room::{Comma, Room},
     write::{
         escaped_copy::{BLOCK, Copied, copy_escaped, write_escaped, write_short_escaped},
@@ -49,6 +50,33 @@ impl Room<'_> {
             self.string(key);
             self.ascii(*b":");
         }
+    }
+
+    /// Does the same as [`Room::key`], for the name of a field, which the compiler knows.
+    ///
+    /// It then settles when it compiles this whether the name needs an escape, and copies it with as few instructions as its
+    /// length needs. That only works if this and everything between it and the type is inlined.
+    #[expect(clippy::inline_always, reason = "the compiler has to see the name")]
+    #[inline(always)]
+    pub(in crate::serde::text) fn name(&mut self, comma: Comma, name: &'static str) {
+        let start = match comma {
+            Comma::Absent => 0,
+            Comma::Present => 1,
+        };
+        let length = start + name.len() + 3;
+        if is_plain_name(name)
+            && let Some(room) = self.bytes.get_mut(self.end..self.end + length)
+            && let [first, ..] = room
+        {
+            *first = b',';
+            if let Some([open, room @ .., close, colon]) = room.get_mut(start..) {
+                (*open, *close, *colon) = (b'"', b'"', b':');
+                room.copy_from_slice(name.as_bytes());
+                self.end += length;
+                return;
+            }
+        }
+        self.key(comma, name);
     }
 
     /// Adds `text` with its escapes, as a part of a string whose quotation marks are written elsewhere.
@@ -155,4 +183,20 @@ impl Room<'_> {
             copied = 0;
         }
     }
+}
+
+/// The longest name that [`is_plain_name`] looks at.
+const NAME: usize = 32;
+
+/// Whether `name` is short and needs no escape. This works with words, because the compiler can do that by itself for a name
+/// that it knows, and not with vectors.
+#[expect(clippy::inline_always, reason = "the compiler has to see the name")]
+#[inline(always)]
+fn is_plain_name(name: &str) -> bool {
+    let (words, rest) = name.as_bytes().as_chunks::<8>();
+    let mut last = [b' '; 8];
+    for (byte, known) in last.iter_mut().zip(rest) {
+        *byte = *known;
+    }
+    name.len() <= NAME && words.iter().chain([&last]).all(|word| stop(*word).is_none())
 }

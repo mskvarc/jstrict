@@ -26,6 +26,7 @@ pub(crate) trait Cursor: Copy {
 }
 
 /// Where the parts of a number are.
+#[cfg(feature = "serde")]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Parts<C> {
     /// The first digit, which can have a minus sign before it.
@@ -42,49 +43,41 @@ pub(crate) struct Parts<C> {
 
 /// Returns the position after the number that starts at `start`, or as an error the first position whose byte a number
 /// can't have there.
-#[inline(always)]
-pub(crate) fn end<C: Cursor>(start: C) -> Result<C, C> {
-    follow(start, C::skip_digits).map(|parts| parts.end)
-}
-
-/// Returns the parts of the number that starts at `start`, or as an error the first position whose byte a number can't
-/// have there.
-#[inline(always)]
-pub(crate) fn parts<C: Cursor>(start: C) -> Result<Parts<C>, C> {
-    follow(start, C::skip_many_digits)
-}
-
-/// Goes through the number that starts at `start`, where `skip_fraction` skips the digits after the point.
 ///
 /// A number ends where nothing more can belong to it, so `01` starts with the number `0`. If the text ends inside a
 /// number, the fault is at the end of the text.
 #[inline(always)]
-fn follow<C: Cursor>(start: C, skip_fraction: impl Fn(C) -> C) -> Result<Parts<C>, C> {
+pub(crate) fn end<C: Cursor>(start: C) -> Result<C, C> {
+    end_by(start, C::skip_digits)
+}
+
+/// Does the same, where `skip` finds the end of the digits after the point.
+#[inline(always)]
+fn end_by<C: Cursor>(start: C, skip: impl Fn(C) -> C) -> Result<C, C> {
+    let (_, whole_end) = whole(start)?;
+    let (_, fraction_end) = fraction(whole_end, skip)?;
+    exponent(fraction_end)
+}
+
+/// Returns the parts of the number that starts at `start`, or as an error the first position whose byte a number can't
+/// have there.
+#[cfg(feature = "serde")]
+#[inline(always)]
+pub(crate) fn parts<C: Cursor>(start: C) -> Result<Parts<C>, C> {
     let (whole, whole_end) = whole(start)?;
-    let (mut fraction, mut fraction_end) = (whole_end, whole_end);
-    if whole_end.byte() == b'.' {
-        fraction = whole_end.step();
-        if !fraction.byte().is_ascii_digit() {
-            return Err(fraction);
-        }
-        fraction_end = skip_fraction(fraction);
-    }
-    let mut end = fraction_end;
-    if let b'e' | b'E' = end.byte() {
-        let sign = end.step();
-        end = digits(if let b'+' | b'-' = sign.byte() { sign.step() } else { sign })?;
-    }
+    let (fraction, fraction_end) = fraction(whole_end, C::skip_many_digits)?;
     Ok(Parts {
         whole,
         whole_end,
         fraction,
         fraction_end,
-        end,
+        end: exponent(fraction_end)?,
     })
 }
 
 /// Returns the first digit of the integer that starts at `start` and the position after its last one, or `None` if there's
 /// something else, such as a number with a point or an exponent.
+#[cfg(feature = "serde")]
 #[inline(always)]
 pub(crate) fn integer<C: Cursor>(start: C) -> Option<(C, C)> {
     whole(start).ok().filter(|(_, end)| !matches!(end.byte(), b'.' | b'e' | b'E'))
@@ -98,6 +91,31 @@ fn whole<C: Cursor>(start: C) -> Result<(C, C), C> {
     Ok((whole, end))
 }
 
+/// Returns the first digit after the point that can be at `whole_end` and the position after the last one, which `skip` finds.
+/// Without a point, both are `whole_end`.
+#[inline(always)]
+fn fraction<C: Cursor>(whole_end: C, skip: impl Fn(C) -> C) -> Result<(C, C), C> {
+    if whole_end.byte() != b'.' {
+        return Ok((whole_end, whole_end));
+    }
+    let start = whole_end.step();
+    if start.byte().is_ascii_digit() {
+        Ok((start, skip(start)))
+    } else {
+        Err(start)
+    }
+}
+
+/// Returns the position after the exponent that can be at `fraction_end`.
+#[inline(always)]
+fn exponent<C: Cursor>(fraction_end: C) -> Result<C, C> {
+    if !matches!(fraction_end.byte(), b'e' | b'E') {
+        return Ok(fraction_end);
+    }
+    let sign = fraction_end.step();
+    digits(if let b'+' | b'-' = sign.byte() { sign.step() } else { sign })
+}
+
 /// Returns the position after the digits at `start`. There has to be at least one.
 #[inline(always)]
 fn digits<C: Cursor>(start: C) -> Result<C, C> {
@@ -108,7 +126,7 @@ fn digits<C: Cursor>(start: C) -> Result<C, C> {
 /// can't have there.
 pub(super) fn measure(text: &[u8]) -> Result<usize, usize> {
     let offset = |rest: &[u8]| text.len() - rest.len();
-    end(text).map(offset).map_err(offset)
+    end_by(text, Cursor::skip_many_digits).map(offset).map_err(offset)
 }
 
 /// The cursor is the rest of a text.

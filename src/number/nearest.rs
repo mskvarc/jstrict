@@ -46,9 +46,6 @@ pub(crate) trait Binary: Copy + Neg<Output = Self> {
 
     /// Returns the float with these bits. The type has no more than those that can be set.
     fn of_bits(bits: u64) -> Self;
-
-    /// Whether it's neither infinite nor NaN.
-    fn is_finite(self) -> bool;
 }
 
 impl Binary for f64 {
@@ -74,11 +71,6 @@ impl Binary for f64 {
     fn of_bits(bits: u64) -> f64 {
         f64::from_bits(bits)
     }
-
-    #[inline]
-    fn is_finite(self) -> bool {
-        self.is_finite()
-    }
 }
 
 impl Binary for f32 {
@@ -94,11 +86,6 @@ impl Binary for f32 {
     #[inline]
     fn of_bits(bits: u64) -> f32 {
         f32::from_bits((bits & 0xffff_ffff) as u32)
-    }
-
-    #[inline]
-    fn is_finite(self) -> bool {
-        self.is_finite()
     }
 }
 

@@ -144,7 +144,8 @@ impl<'a> Source<'a> {
     ///
     /// The bytes of the source are UTF-8. Both are places in it, `end` isn't before `start`, and no character crosses one of
     /// them.
-    #[expect(unsafe_code, reason = "every key and every number goes through here, and the check would be a part of its time")]
+    #[cfg(feature = "serde")]
+    #[expect(unsafe_code, reason = "every key and every string goes through here, and the check would be a part of its time")]
     #[inline(always)]
     pub(super) unsafe fn text_between(self, start: Place<'a>, end: Place<'a>) -> &'a str {
         let length = self.offset(end).wrapping_sub(self.offset(start));
@@ -288,6 +289,7 @@ impl<'a> Place<'a> {
     }
 
     /// Returns the eight bytes from here on as a word, the first one lowest. After the end of the text they are zero.
+    #[cfg(feature = "serde")]
     #[inline(always)]
     pub(super) fn word(self) -> u64 {
         u64::from_le_bytes(*self.read())

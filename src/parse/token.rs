@@ -89,6 +89,7 @@ impl<'a, L: Level> Tokens<'a, L> {
 
     /// Returns the end of a string that's a value, where `quote` is its opening quotation mark. That's its closing one
     /// or, if something else comes first, the backslash of an escape or the byte that can't be in a string.
+    #[cfg(feature = "serde")]
     #[inline(always)]
     pub(super) fn string_end(self, quote: Byte<'a>) -> Byte<'a> {
         self.string_place(quote).byte()

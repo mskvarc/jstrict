@@ -28,7 +28,8 @@ impl SerializeStruct for Fields<'_, '_> {
     type Ok = ();
     type Error = Error;
 
-    #[inline]
+    #[expect(clippy::inline_always, reason = "the compiler has to see the name")]
+    #[inline(always)]
     fn serialize_field<T: ?Sized + Serialize>(&mut self, key: &'static str, value: &T) -> Result<(), Error> {
         match self {
             Fields::Object(object) => object.member(key, value),

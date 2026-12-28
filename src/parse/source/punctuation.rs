@@ -32,6 +32,7 @@ impl<'a> Place<'a> {
     }
 
     /// Returns the byte after a comma that is here, unless that is whitespace. Returns `None` if there's anything else.
+    #[cfg(feature = "serde")]
     #[inline(always)]
     pub(in crate::parse) fn token_behind_comma(self) -> Option<Byte<'a>> {
         let next = Byte::at(self.behind_name(b",")?);
@@ -40,6 +41,7 @@ impl<'a> Place<'a> {
 
     /// Returns the byte after a colon that is here, or after the colon and a space. Returns `None` if there's anything else
     /// or more whitespace.
+    #[cfg(feature = "serde")]
     #[inline(always)]
     pub(in crate::parse) fn token_behind_colon(self) -> Option<Byte<'a>> {
         let next = Byte::at(self.behind_name(b":")?);

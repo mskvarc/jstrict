@@ -70,9 +70,11 @@ cfg_if! {
         mod portable;
         mod x86_64;
         pub(crate) use crate::scan::x86_64::{
-            choice::{Baseline, at_best_level, baseline},
+            choice::{at_best_level, baseline},
             sse2::{WIDTH, has_stop_within, stop_in_block, stops_in_block, stops_in_blocks, digits_in_block, last_integer, repeated, two_integers},
         };
+        #[cfg(feature = "serde")]
+        pub(crate) use crate::scan::x86_64::choice::Baseline;
         #[cfg(test)]
         pub(crate) use crate::scan::x86_64::choice::at_every_level;
     } else {

@@ -58,18 +58,18 @@ impl<'r, 'o> Parts<'r, 'o> {
 
     /// Starts an object with the name of a variant as its only key, and an array as the value.
     #[inline]
-    pub(super) fn array_of_variant(name: &str, depth: Depth, room: &'r mut Room<'o>) -> Parts<'r, 'o> {
+    pub(super) fn array_of_variant(name: &'static str, depth: Depth, room: &'r mut Room<'o>) -> Parts<'r, 'o> {
         room.ascii(*b"{");
-        room.key(Comma::Absent, name);
+        room.name(Comma::Absent, name);
         room.ascii(*b"[");
         Parts::behind(End::ArrayOfVariant, depth, room)
     }
 
     /// Starts an object with the name of a variant as its only key, and another object as the value.
     #[inline]
-    pub(super) fn object_of_variant(name: &str, depth: Depth, room: &'r mut Room<'o>) -> Parts<'r, 'o> {
+    pub(super) fn object_of_variant(name: &'static str, depth: Depth, room: &'r mut Room<'o>) -> Parts<'r, 'o> {
         room.ascii(*b"{");
-        room.key(Comma::Absent, name);
+        room.name(Comma::Absent, name);
         room.ascii(*b"{");
         Parts::behind(End::ObjectOfVariant, depth, room)
     }
@@ -89,7 +89,8 @@ impl<'r, 'o> Parts<'r, 'o> {
     /// itself. If `value` fails or either of them panics, the text ends at `start` again.
     ///
     /// Writing a key can panic too, when the text would get longer than a vector can be.
-    #[inline]
+    #[expect(clippy::inline_always, reason = "the compiler has to see the name of a field, which is in `in_front`")]
+    #[inline(always)]
     pub(super) fn complete<T: ?Sized + Serialize>(&mut self, start: u64, in_front: impl FnOnce(&mut Room<'o>), value: &T) -> Result<(), Error> {
         let mut part = Unfinished::at(self.room, start);
         in_front(part.room());
@@ -115,10 +116,11 @@ impl<'r, 'o> Parts<'r, 'o> {
     }
 
     /// Writes a member of an object whose key is a string.
-    #[inline]
-    pub(super) fn member<T: ?Sized + Serialize>(&mut self, key: &str, value: &T) -> Result<(), Error> {
+    #[expect(clippy::inline_always, reason = "the compiler has to see the name")]
+    #[inline(always)]
+    pub(super) fn member<T: ?Sized + Serialize>(&mut self, name: &'static str, value: &T) -> Result<(), Error> {
         let (start, comma) = (self.room.end(), self.comma);
-        self.complete(start, |room| room.key(comma, key), value)
+        self.complete(start, |room| room.name(comma, name), value)
     }
 
     /// Ends the container.
@@ -165,7 +167,8 @@ impl ser::SerializeStructVariant for Parts<'_, '_> {
     type Ok = ();
     type Error = Error;
 
-    #[inline]
+    #[expect(clippy::inline_always, reason = "the compiler has to see the name")]
+    #[inline(always)]
     fn serialize_field<T: ?Sized + Serialize>(&mut self, key: &'static str, value: &T) -> Result<(), Error> {
         self.member(key, value)
     }

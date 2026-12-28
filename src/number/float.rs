@@ -125,9 +125,13 @@ impl Number {
 }
 
 /// A float type that a number can be rounded to.
+#[cfg(feature = "serde")]
 pub(crate) trait Nearest: Binary {
     /// Returns the float nearest to `number`, or `None` if the number is past the range of the type.
     fn nearest_to(number: &Number) -> Option<Self>;
+
+    /// Whether it's neither infinite nor NaN.
+    fn is_finite(self) -> bool;
 
     /// Returns the same for a number as short as [`Decimal::of_short`] wants it. For any other one this is `None` too.
     #[inline]
@@ -136,15 +140,27 @@ pub(crate) trait Nearest: Binary {
     }
 }
 
+#[cfg(feature = "serde")]
 impl Nearest for f64 {
     fn nearest_to(number: &Number) -> Option<f64> {
         number.to_f64_rounded()
     }
+
+    #[inline]
+    fn is_finite(self) -> bool {
+        self.is_finite()
+    }
 }
 
+#[cfg(feature = "serde")]
 impl Nearest for f32 {
     fn nearest_to(number: &Number) -> Option<f32> {
         number.to_f32_rounded()
+    }
+
+    #[inline]
+    fn is_finite(self) -> bool {
+        self.is_finite()
     }
 }
 

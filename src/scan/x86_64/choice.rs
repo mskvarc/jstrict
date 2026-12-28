@@ -177,7 +177,9 @@ mod known {
     }
 }
 
-pub(crate) use crate::scan::x86_64::choice::known::{Baseline, baseline};
+#[cfg(feature = "serde")]
+pub(crate) use crate::scan::x86_64::choice::known::Baseline;
+pub(crate) use crate::scan::x86_64::choice::known::baseline;
 
 #[cfg(test)]
 mod tests {
