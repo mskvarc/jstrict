@@ -3,6 +3,11 @@
 //! A value doesn't need the nodes of a document, so they are never written. The parser core is the same for both, so
 //! both accept the same texts.
 
+#![expect(
+    clippy::inline_always,
+    reason = "there are several copies of the parser core, and a call for each value would spill its registers"
+)]
+
 use crate::{
     document::Decoded,
     inline_text::Text,
@@ -38,22 +43,22 @@ impl<'a> ValueOfText<'a> {
 }
 
 impl Build for ValueOfText<'_> {
-    #[inline]
+    #[inline(always)]
     fn null(&mut self, _start: usize, end: usize) -> Result<(), NoMemory> {
         self.value.null(end)
     }
 
-    #[inline]
+    #[inline(always)]
     fn bool(&mut self, bool: bool, _start: usize, end: usize) -> Result<(), NoMemory> {
         self.value.bool(bool, end)
     }
 
-    #[inline]
+    #[inline(always)]
     fn number(&mut self, text: Text<'_>, _start: usize, end: usize) -> Result<(), NoMemory> {
         self.value.number(text, end)
     }
 
-    #[inline]
+    #[inline(always)]
     fn string(&mut self, text: Text<'_>, _start: usize, end: usize) -> Result<(), NoMemory> {
         self.value.string(text, end)
     }
@@ -66,7 +71,7 @@ impl Build for ValueOfText<'_> {
         Ok(())
     }
 
-    #[inline]
+    #[inline(always)]
     fn key(&mut self, text: Text<'_>, _start: usize, end: usize) -> Result<(), NoMemory> {
         self.value.key(text, end)
     }
@@ -79,14 +84,14 @@ impl Build for ValueOfText<'_> {
         Ok(())
     }
 
-    #[inline]
+    #[inline(always)]
     fn open(&mut self, innermost: &mut Innermost, container: Container, start: usize) -> Result<(), Refusal> {
         innermost.enter(Some(container), 0);
         self.value.open(container, start)?;
         Ok(())
     }
 
-    #[inline]
+    #[inline(always)]
     fn close(&mut self, innermost: &mut Innermost, end: usize) -> Result<(), NoMemory> {
         self.value.close(end)?;
         // The number of children is only used in messages. All that's known about it here is that one child has just
