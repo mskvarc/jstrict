@@ -8,8 +8,8 @@
 //! If both sides are jstrict, numbers and containers keep their text. `recognition` finds out whether the other side is
 //! jstrict, and `json_text` is how the text gets across. `buffer` gets the text of a number through a buffer of serde,
 //! in both directions, and `raw_value` is for a type that keeps the text of any value. `plain_number` is what any other
-//! format gets for a number, and `rounded` is for a type that lets it have the nearest one. `depth` counts the levels wherever serde goes through them one by one, and `capacity`
-//! limits what a type can ask for in advance.
+//! format gets for a number, and `rounded` is for a type that lets it have the nearest one. `depth` counts the levels
+//! wherever serde goes through them one by one, and `capacity` limits what a type can ask for in advance.
 
 mod buffer;
 mod capacity;
@@ -29,12 +29,13 @@ mod text;
 
 pub use crate::serde::{
     deserializer::Deserializer,
+    raw_value::to_raw_value,
     rounded::Rounded,
     serializer::{SerializeArray, SerializeObject, Serializer},
 };
 
-use crate::{document::Document, error::Error, raw_value::RawValue, value::Value, value_ref::ValueRef};
-use alloc::{boxed::Box, string::String, vec::Vec};
+use crate::{document::Document, error::Error, value::Value, value_ref::ValueRef};
+use alloc::{string::String, vec::Vec};
 use core::marker::PhantomData;
 use serde_core::{Deserialize, Serialize, de::DeserializeOwned};
 #[cfg(feature = "std")]
@@ -207,39 +208,6 @@ pub fn from_value<'a, T: Deserialize<'a>>(value: impl Into<ValueRef<'a>>) -> Res
 #[doc(alias = "to_string_pretty")]
 pub fn to_string<T: ?Sized + Serialize>(value: &T) -> Result<String, Error> {
     text::string(value)
-}
-
-/// Writes a type as compact JSON and keeps the text as a [`RawValue`], which knows that it's JSON.
-///
-/// It saves the check that you'd need to make one out of the text of [`to_string`]. Use it for a part of a message that
-/// you write once and send many times, inside of other types.
-///
-/// ```
-/// use jstrict::RawValue;
-/// use serde::Serialize;
-///
-/// #[derive(Serialize)]
-/// struct Message<'a> {
-///     to: &'a str,
-///     body: &'a RawValue,
-/// }
-///
-/// let body = jstrict::to_raw_value(&["a long", "list"])?;
-/// for to in ["ann", "bob"] {
-///     let message = jstrict::to_string(&Message { to, body: &body })?;
-///     assert_eq!(
-///         message,
-///         format!(r#"{{"to":"{to}","body":["a long","list"]}}"#)
-///     );
-/// }
-/// # Ok::<(), jstrict::Error>(())
-/// ```
-///
-/// # Errors
-///
-/// The type holds something that JSON can't, as [`to_value`] explains.
-pub fn to_raw_value<T: ?Sized + Serialize>(value: &T) -> Result<Box<RawValue>, Error> {
-    to_string(value).map(|text| RawValue::from_box(text.into()))
 }
 
 /// Writes a type as compact JSON in UTF-8, as [`to_string`] does. The vector can have just as much memory to spare.
