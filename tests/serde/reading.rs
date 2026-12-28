@@ -8,7 +8,7 @@ use std::{
     fmt,
 };
 
-use jstrict::{Array, Document, Kind, NumberBuf, Object, Str, Value, from_value, json, to_value};
+use jstrict::{Array, Document, Kind, NumberBuf, Object, Str, Value, from_str, from_value, json, to_value};
 use serde::{
     Deserialize,
     Deserializer,
@@ -186,7 +186,6 @@ fn a_type_that_leaves_members_behind_is_an_error() {
                 }
 
                 fn visit_map<A: MapAccess<'de>>(self, mut members: A) -> Result<First, A::Error> {
-                    assert!(members.size_hint().is_some());
                     let (key, _): (String, IgnoredAny) = members.next_entry()?.unwrap();
                     Ok(First(key))
                 }
@@ -240,9 +239,10 @@ fn a_variant_is_a_string_or_an_object_with_one_member() {
     }
 }
 
-/// A type makes room by this number, so it has to be right at every step.
+/// A type makes room by this number, so it has to be right at every step. A text is read as it goes, and nobody knows how
+/// many parts there will be.
 #[test]
-fn a_type_is_told_how_many_parts_are_left() {
+fn a_type_is_told_how_many_parts_a_document_has_left() {
     #[derive(Debug, PartialEq)]
     struct Hints(Vec<Option<usize>>);
 
@@ -277,7 +277,11 @@ fn a_type_is_told_how_many_parts_are_left() {
     }
 
     for (text, count) in [("[]", 0), ("[1,[2,3],null]", 3), ("{}", 0), (r#"{"a":1,"b":{"c":2},"a":3}"#, 3)] {
-        assert_eq!(read::<Hints>(text).0, (0..=count).rev().map(Some).collect::<Vec<_>>(), "{text}");
+        let left: Vec<_> = (0..=count).rev().map(Some).collect();
+        let doc = Document::parse(text).unwrap();
+        assert_eq!(from_value::<Hints>(&doc).unwrap().0, left, "{text}");
+        assert_eq!(from_value::<Hints>(&Value::from(&doc)).unwrap().0, left, "{text}");
+        assert_eq!(from_str::<Hints>(text).unwrap().0, vec![None; count + 1], "{text}");
     }
 }
 

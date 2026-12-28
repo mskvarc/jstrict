@@ -17,7 +17,7 @@ use alloc::{format, string::ToString};
 use serde_core::de::{Error as _, Unexpected, Visitor};
 
 /// Shows `number` to a visitor that accepts anything.
-pub(super) fn show<'de, V: Visitor<'de>>(number: &Number, decimals: Decimals, visitor: V) -> Result<V::Value, Error> {
+pub(in crate::serde) fn show<'de, V: Visitor<'de>>(number: &Number, decimals: Decimals, visitor: V) -> Result<V::Value, Error> {
     let is_buffer = buffer::is_buffer::<V::Value>();
     // A buffer can't hold 128-bit integers, and hardly a type that takes any number can.
     let has_large_integers = !is_buffer && decimals == Decimals::Exact;
@@ -34,7 +34,7 @@ pub(super) fn show<'de, V: Visitor<'de>>(number: &Number, decimals: Decimals, vi
 }
 
 /// Shows an integer to a visitor.
-pub(super) fn show_plain_integer<'de, V: Visitor<'de>>(integer: PlainInteger, visitor: V) -> Result<V::Value, Error> {
+pub(in crate::serde) fn show_plain_integer<'de, V: Visitor<'de>>(integer: PlainInteger, visitor: V) -> Result<V::Value, Error> {
     match integer {
         PlainInteger::U64(integer) => visitor.visit_u64(integer),
         PlainInteger::I64(integer) => visitor.visit_i64(integer),
@@ -44,7 +44,7 @@ pub(super) fn show_plain_integer<'de, V: Visitor<'de>>(integer: PlainInteger, vi
 }
 
 /// Shows `number` to the visitor of an integer type. The visitor itself checks whether the integer is in its range.
-pub(super) fn show_as_integer<'de, V: Visitor<'de>>(number: &Number, visitor: V) -> Result<V::Value, Error> {
+pub(in crate::serde) fn show_as_integer<'de, V: Visitor<'de>>(number: &Number, visitor: V) -> Result<V::Value, Error> {
     if let Some(integer) = PlainInteger::of_short(number) {
         return show_plain_integer(integer, visitor);
     }
@@ -59,7 +59,7 @@ pub(super) fn show_as_integer<'de, V: Visitor<'de>>(number: &Number, visitor: V)
 }
 
 /// Shows the `f64` nearest to `number` to the visitor of an `f64`.
-pub(super) fn show_as_f64<'de, V: Visitor<'de>>(number: &Number, visitor: V) -> Result<V::Value, Error> {
+pub(in crate::serde) fn show_as_f64<'de, V: Visitor<'de>>(number: &Number, visitor: V) -> Result<V::Value, Error> {
     match number.to_f64_rounded() {
         Some(float) => visitor.visit_f64(float),
         None => Err(past_the_range(number, &visitor)),
@@ -68,7 +68,7 @@ pub(super) fn show_as_f64<'de, V: Visitor<'de>>(number: &Number, visitor: V) -> 
 
 /// Shows the `f32` nearest to `number` to the visitor of an `f32`. Rounding to an `f64` first could end up at the float
 /// next to it.
-pub(super) fn show_as_f32<'de, V: Visitor<'de>>(number: &Number, visitor: V) -> Result<V::Value, Error> {
+pub(in crate::serde) fn show_as_f32<'de, V: Visitor<'de>>(number: &Number, visitor: V) -> Result<V::Value, Error> {
     match number.to_f32_rounded() {
         Some(float) => visitor.visit_f32(float),
         None => Err(past_the_range(number, &visitor)),

@@ -17,7 +17,6 @@
 )]
 
 use crate::{
-    number::grammar::Cursor,
     parse::{
         expected::Expected,
         fault::{Fault, FaultKind, FirstFault, Stopped},
@@ -28,6 +27,7 @@ use crate::{
 use core::{marker::PhantomData, ptr::NonNull};
 
 mod escape;
+mod number;
 
 /// How many words of a string are read before the blocks, where the first bytes are read in words.
 const WORDS: usize = 3;
@@ -52,8 +52,8 @@ pub(super) struct Source<'a> {
 }
 
 /// The place of a byte in a [`PaddedText`], or the end of the text.
-#[derive(Clone, Copy)]
-pub(super) struct Place<'a> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Place<'a> {
     /// The byte, or the first zero byte after the text.
     byte: NonNull<u8>,
     /// Borrows the text, so that nothing changes or moves it while there's a place in it.
@@ -115,6 +115,23 @@ impl<'a> Source<'a> {
     pub(super) fn between(self, start: Place<'a>, end: Place<'a>) -> &'a [u8] {
         let range = self.offset(start)..self.offset(end);
         self.reading.padded.bytes().get(range).unwrap_or_default()
+    }
+
+    /// Returns the text from `start` up to `end`, without looking at either.
+    ///
+    /// # Safety
+    ///
+    /// The bytes of the source are UTF-8. Both are places in it, `end` isn't before `start`, and no character crosses one of
+    /// them.
+    #[expect(unsafe_code, reason = "every key and every number goes through here, and the check would be a part of its time")]
+    #[inline(always)]
+    pub(super) unsafe fn text_between(self, start: Place<'a>, end: Place<'a>) -> &'a str {
+        let length = self.offset(end).wrapping_sub(self.offset(start));
+        // SAFETY: the caller has made sure that both places are in the text, one after the other, so all these bytes are
+        // in the buffer. It's borrowed for `'a`, so nobody writes to them.
+        let bytes = unsafe { NonNull::slice_from_raw_parts(start.byte, length).as_ref() };
+        // SAFETY: the caller has made sure that these bytes are UTF-8 and that no character crosses their borders.
+        unsafe { str::from_utf8_unchecked(bytes) }
     }
 
     /// Returns the place of the first byte.
@@ -249,6 +266,12 @@ impl<'a> Place<'a> {
         Byte::at(self)
     }
 
+    /// Returns the eight bytes from here on as a word, the first one lowest. After the end of the text they are zero.
+    #[inline(always)]
+    pub(super) fn word(self) -> u64 {
+        u64::from_le_bytes(*self.read())
+    }
+
     /// Whether the text continues with `name` here.
     #[inline]
     pub(super) fn starts_with<const N: usize>(self, name: &[u8; N]) -> bool {
@@ -272,6 +295,25 @@ impl<'a> Place<'a> {
             place: Byte { place: self, value: b',' }.behind(),
             value: b'"',
         })
+    }
+
+    /// Returns the byte after a comma that is here, unless that is whitespace. Returns `None` if there's anything else.
+    #[inline(always)]
+    pub(super) fn token_behind_comma(self) -> Option<Byte<'a>> {
+        let next = Byte::at(self.behind_name(b",")?);
+        (next.value > b' ').then_some(next)
+    }
+
+    /// Returns the byte after a colon that is here, or after the colon and a space. Returns `None` if there's anything else
+    /// or more whitespace.
+    #[inline(always)]
+    pub(super) fn token_behind_colon(self) -> Option<Byte<'a>> {
+        let next = Byte::at(self.behind_name(b":")?);
+        if next.value > b' ' {
+            return Some(next);
+        }
+        let next = Byte::at(self.behind_name(b": ")?);
+        (next.value > b' ').then_some(next)
     }
 
     /// Returns the first byte of the next token from here on, after any whitespace (RFC 8259 section 2).
@@ -393,33 +435,6 @@ impl<'a> Place<'a> {
             };
         }
         arms!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)
-    }
-}
-
-/// Moves the parser forward inside a number, whose grammar is in `number`.
-impl Cursor for Byte<'_> {
-    #[inline]
-    fn byte(self) -> u8 {
-        self.value
-    }
-
-    #[inline]
-    fn step(self) -> Self {
-        Byte::at(self.behind())
-    }
-
-    #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
-    #[inline]
-    fn skip_digits(self) -> Self {
-        let mut place = self.place;
-        loop {
-            match scan::digits(*place.read()) {
-                // SAFETY: `scan::digits` promises that all eight bytes are digits, so they are in the text.
-                8 => place = unsafe { place.add(8) },
-                // SAFETY: `scan::digits` promises that this many bytes are digits, so they are in the text.
-                count => return Byte::at(unsafe { place.add(count) }),
-            }
-        }
     }
 }
 

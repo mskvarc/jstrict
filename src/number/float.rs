@@ -9,6 +9,7 @@ use crate::number::{
     NumberBuf,
     decimal::{Decimal, Digits},
     float_text,
+    measured::Measured,
     nearest::Binary,
     normal::{Normal, Sign, is_same_value},
 };
@@ -120,6 +121,30 @@ impl Number {
     }
 }
 
+/// A float type that a number can be rounded to.
+pub(crate) trait Nearest: Binary {
+    /// Returns the float nearest to `number`, or `None` if the number is past the range of the type.
+    fn nearest_to(number: &Number) -> Option<Self>;
+
+    /// Returns the same for a number as short as [`Decimal::of_short`] wants it. For any other one this is `None` too.
+    #[inline]
+    fn of_measured(number: Measured<'_>) -> Option<Self> {
+        number.decimal_at_once().map(Decimal::nearest).filter(|float: &Self| float.is_finite())
+    }
+}
+
+impl Nearest for f64 {
+    fn nearest_to(number: &Number) -> Option<f64> {
+        number.to_f64_rounded()
+    }
+}
+
+impl Nearest for f32 {
+    fn nearest_to(number: &Number) -> Option<f32> {
+        number.to_f32_rounded()
+    }
+}
+
 /// The float nearest to `number`, which is infinite if the number is past the range of the type.
 #[inline]
 fn nearest<F: Binary + FromStr + PartialEq>(number: &Number) -> Option<F> {
@@ -174,7 +199,10 @@ fn has_at_most(number: &Number, digits: u32) -> bool {
 /// Whether the shortest text of `float` has the value of `number`. The float has to be finite.
 fn is_named_by<F: Float>(float: F, number: &Number) -> bool {
     let mut buffer = Buffer::new();
-    is_same_value(Number::from_text(buffer.format_finite(float)), number)
+    let shortest = Number::from_text(buffer.format_finite(float));
+    let short = Decimal::of_short(shortest).zip(Decimal::of_short(number));
+    let is_same = short.and_then(|(shortest, number)| shortest.is_same_value(number));
+    is_same.unwrap_or_else(|| is_same_value(shortest, number))
 }
 
 /// Appends the text that ECMAScript writes for the `f64` nearest to `number`, which is `0` for a zero of either sign

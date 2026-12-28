@@ -2,8 +2,10 @@
 //!
 //! `number = [ minus ] int [ frac ] [ exp ]`, where `int` is a single zero or starts with another digit.
 //!
-//! [`end`] follows it over any [`Cursor`]. The parser has a cursor for a text with zero bytes after it, which doesn't
-//! need a check. [`measure`] reads a text on its own.
+//! [`parts`] follows it over any [`Cursor`], and [`end`] is for who only wants to know where the number ends. The parser has
+//! a cursor for a text with zero bytes after it, which doesn't need a check. [`measure`] reads a text on its own.
+
+#![expect(clippy::inline_always, reason = "the reader of a type goes over an integer in fewer steps than a call takes")]
 
 use crate::scan;
 
@@ -17,25 +19,76 @@ pub(crate) trait Cursor: Copy {
 
     /// Moves to the first position from here on that isn't a digit.
     fn skip_digits(self) -> Self;
+
+    /// The same where many digits are likely.
+    fn skip_many_digits(self) -> Self;
+}
+
+/// Where the parts of a number are.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Parts<C> {
+    /// The first digit, which can have a minus sign before it.
+    pub(crate) whole: C,
+    /// The position after the digits before the point.
+    pub(crate) whole_end: C,
+    /// The first digit after the point. Without a point, it's the same as `whole_end`.
+    pub(crate) fraction: C,
+    /// The position after the digits after the point. Without a point, it's the same as `whole_end`.
+    pub(crate) fraction_end: C,
+    /// The position after the number. An exponent is between `fraction_end` and here.
+    pub(crate) end: C,
 }
 
 /// Returns the position after the number that starts at `start`, or as an error the first position whose byte a number
 /// can't have there.
+#[inline]
+pub(crate) fn end<C: Cursor>(start: C) -> Result<C, C> {
+    parts(start).map(|parts| parts.end)
+}
+
+/// Returns the parts of the number that starts at `start`, or as an error the first position whose byte a number can't
+/// have there.
 ///
 /// A number ends where nothing more can belong to it, so `01` starts with the number `0`. If the text ends inside a
 /// number, the fault is at the end of the text.
 #[inline]
-pub(crate) fn end<C: Cursor>(start: C) -> Result<C, C> {
-    let int = if start.byte() == b'-' { start.step() } else { start };
-    let mut end = if int.byte() == b'0' { int.step() } else { digits(int)? };
-    if end.byte() == b'.' {
-        end = digits(end.step())?;
+pub(crate) fn parts<C: Cursor>(start: C) -> Result<Parts<C>, C> {
+    let (whole, whole_end) = whole(start)?;
+    let (mut fraction, mut fraction_end) = (whole_end, whole_end);
+    if whole_end.byte() == b'.' {
+        fraction = whole_end.step();
+        if !fraction.byte().is_ascii_digit() {
+            return Err(fraction);
+        }
+        fraction_end = fraction.skip_many_digits();
     }
+    let mut end = fraction_end;
     if let b'e' | b'E' = end.byte() {
         let sign = end.step();
         end = digits(if let b'+' | b'-' = sign.byte() { sign.step() } else { sign })?;
     }
-    Ok(end)
+    Ok(Parts {
+        whole,
+        whole_end,
+        fraction,
+        fraction_end,
+        end,
+    })
+}
+
+/// Returns the first digit of the integer that starts at `start` and the position after its last one, or `None` if there's
+/// something else, such as a number with a point or an exponent.
+#[inline(always)]
+pub(crate) fn integer<C: Cursor>(start: C) -> Option<(C, C)> {
+    whole(start).ok().filter(|(_, end)| !matches!(end.byte(), b'.' | b'e' | b'E'))
+}
+
+/// Returns the first digit of the number that starts at `start` and the position after the digits before the point.
+#[inline(always)]
+fn whole<C: Cursor>(start: C) -> Result<(C, C), C> {
+    let whole = if start.byte() == b'-' { start.step() } else { start };
+    let end = if whole.byte() == b'0' { whole.step() } else { digits(whole)? };
+    Ok((whole, end))
 }
 
 /// Returns the position after the digits at `start`. There has to be at least one.
@@ -75,6 +128,11 @@ impl Cursor for &[u8] {
         }
         let count = rest.iter().take_while(|byte| byte.is_ascii_digit()).count();
         rest.get(count..).unwrap_or_default()
+    }
+
+    #[inline]
+    fn skip_many_digits(self) -> Self {
+        self.skip_digits()
     }
 }
 

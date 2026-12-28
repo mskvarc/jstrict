@@ -8,12 +8,13 @@ mod buf;
 mod decimal;
 mod equality;
 mod error;
-mod float;
+pub(crate) mod float;
 pub(crate) mod float_text;
 pub(crate) mod grammar;
 mod integer;
-mod nearest;
-mod normal;
+pub(crate) mod measured;
+pub(crate) mod nearest;
+pub(crate) mod normal;
 
 pub(crate) use crate::number::float::push_nearest_double;
 pub use crate::number::{

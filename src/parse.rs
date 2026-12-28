@@ -12,6 +12,8 @@
 //! `path` reads a text again to find the path to a location in it.
 
 mod build;
+#[cfg(feature = "serde")]
+mod cursor;
 mod duplicates;
 mod error;
 mod escape;
@@ -31,6 +33,12 @@ pub use crate::parse::{
     error::{ParseError, ParseErrorKind},
     options::ParseOptions,
     reader::{Reader, Token},
+};
+
+#[cfg(feature = "serde")]
+pub(crate) use crate::parse::{
+    cursor::{Next, TextCursor, read_text},
+    token::Literal,
 };
 
 use crate::{document::Document, parse::limits::Limits, raw_value::RawValue, value::Value};

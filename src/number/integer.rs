@@ -6,7 +6,8 @@
 use crate::number::{
     Number,
     NumberBuf,
-    decimal::Spelling,
+    decimal::Decimal,
+    measured::{ShortInteger, Spelling},
     normal::{Normal, Sign},
 };
 use itoa::Buffer;
@@ -23,19 +24,30 @@ impl Number {
     /// assert_eq!("1.5".parse::<NumberBuf>()?.to_i64(), None);
     /// # Ok::<(), jstrict::InvalidNumber>(())
     /// ```
+    #[inline]
     #[must_use]
     pub fn to_i64(&self) -> Option<i64> {
         match Spelling::of(self) {
-            Spelling::Integer(integer) => Some(integer),
+            Spelling::Integer(ShortInteger::Unsigned(integer)) => integer.try_into().ok(),
+            Spelling::Integer(ShortInteger::Negative(integer)) => Some(integer),
             Spelling::Fraction => None,
-            Spelling::Other => self.as_str().parse().ok().or_else(|| self.to_i128()?.try_into().ok()),
+            Spelling::Other => self.other_to_i64(),
         }
     }
 
-    /// Returns the number if it's written with up to 16 digits and nothing else but a sign. `-0` is 0.
+    /// The same for a number that has a point, an exponent or many digits.
+    #[inline(never)]
+    fn other_to_i64(&self) -> Option<i64> {
+        match Decimal::of_short(self) {
+            Some(decimal) => decimal.to_i64(),
+            None => self.as_str().parse().ok().or_else(|| self.to_i128()?.try_into().ok()),
+        }
+    }
+
+    /// Returns the number if it's written with up to 19 digits and nothing else but a sign. `-0` is 0.
     #[cfg(feature = "serde")]
     #[inline]
-    pub(crate) fn to_short_integer(&self) -> Option<i64> {
+    pub(crate) fn to_short_integer(&self) -> Option<ShortInteger> {
         match Spelling::of(self) {
             Spelling::Integer(integer) => Some(integer),
             Spelling::Fraction | Spelling::Other => None,
@@ -53,12 +65,22 @@ impl Number {
     /// assert_eq!("-1".parse::<NumberBuf>()?.to_u64(), None);
     /// # Ok::<(), jstrict::InvalidNumber>(())
     /// ```
+    #[inline]
     #[must_use]
     pub fn to_u64(&self) -> Option<u64> {
         match Spelling::of(self) {
-            Spelling::Integer(integer) => integer.try_into().ok(),
-            Spelling::Fraction => None,
-            Spelling::Other => self.as_str().parse().ok().or_else(|| self.to_u128()?.try_into().ok()),
+            Spelling::Integer(ShortInteger::Unsigned(integer)) => Some(integer),
+            Spelling::Integer(ShortInteger::Negative(_)) | Spelling::Fraction => None,
+            Spelling::Other => self.other_to_u64(),
+        }
+    }
+
+    /// The same for a number that has a point, an exponent or many digits.
+    #[inline(never)]
+    fn other_to_u64(&self) -> Option<u64> {
+        match Decimal::of_short(self) {
+            Some(decimal) => decimal.to_u64(),
+            None => self.as_str().parse().ok().or_else(|| self.to_u128()?.try_into().ok()),
         }
     }
 

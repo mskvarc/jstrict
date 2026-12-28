@@ -7,7 +7,7 @@ use core::cell::Cell;
 ///
 /// The parser core doesn't return it but leaves it in a [`FirstFault`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Fault {
+pub(crate) struct Fault {
     /// What is wrong.
     pub(super) kind: FaultKind,
     /// The byte at which the fault starts. For an escape that's its backslash, and for half a surrogate pair it's the

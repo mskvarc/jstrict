@@ -14,17 +14,33 @@ use core::arch::aarch64::{
     uint8x16_t,
     vandq_u8,
     vceqq_u8,
+    vcgeq_u8,
     vcleq_u8,
+    vcombine_u64,
+    vcreate_u64,
     vdupq_n_u8,
+    vdupq_n_u16,
+    vdupq_n_u32,
+    vdupq_n_u64,
     veorq_u8,
     vget_lane_u64,
     vgetq_lane_u64,
     vld1q_u8,
     vmaxvq_u8,
+    vmulq_u8,
+    vmulq_u16,
+    vmulq_u32,
     vorrq_u8,
+    vpaddlq_u8,
+    vpaddlq_u16,
+    vpaddlq_u32,
     vpaddq_u8,
     vreinterpret_u64_u8,
+    vreinterpretq_u8_u16,
+    vreinterpretq_u8_u64,
     vreinterpretq_u16_u8,
+    vreinterpretq_u16_u32,
+    vreinterpretq_u32_u64,
     vreinterpretq_u64_u8,
     vshrn_n_u16,
 };
@@ -65,6 +81,75 @@ impl StringScan for Neon {
         let marks = unsafe { marks_in_64(in_four(block)) };
         (marks != 0).then(|| marks.trailing_zeros() as usize)
     }
+}
+
+/// Returns the integers whose eight digits have the bytes of `first` and of `second`, as `digits` explains.
+#[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+#[inline]
+pub(crate) fn two_integers(first: u64, second: u64) -> (u64, u64) {
+    // SAFETY: `scan` declares this module only for targets that have NEON.
+    unsafe { integers_of_words(first, second) }
+}
+
+/// The body of [`two_integers`].
+#[inline]
+#[target_feature(enable = "neon")]
+fn integers_of_words(first: u64, second: u64) -> (u64, u64) {
+    integers(vreinterpretq_u8_u64(vcombine_u64(vcreate_u64(first), vcreate_u64(second))))
+}
+
+/// Returns the integers of eight digits each. Each step multiplies every other number and adds it to its neighbour.
+#[inline]
+#[target_feature(enable = "neon")]
+fn integers(digits: uint8x16_t) -> (u64, u64) {
+    let pairs = vpaddlq_u8(vmulq_u8(digits, vreinterpretq_u8_u16(vdupq_n_u16(10 + (1 << 8)))));
+    let fours = vpaddlq_u16(vmulq_u16(pairs, vreinterpretq_u16_u32(vdupq_n_u32(100 + (1 << 16)))));
+    let eights = vpaddlq_u32(vmulq_u32(fours, vreinterpretq_u32_u64(vdupq_n_u64(10_000 + (1 << 32)))));
+    (vgetq_lane_u64::<0>(eights), vgetq_lane_u64::<1>(eights))
+}
+
+/// Returns the integer whose digits are the last ones of `block`, as many as `used` has bytes that are set. It's a block of
+/// [`LAST_BYTES`](crate::scan::digits::LAST_BYTES).
+#[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+#[inline]
+pub(crate) fn last_integer(block: &[u8; 16], used: &[u8; 16]) -> u64 {
+    // SAFETY: `scan` declares this module only for targets that have NEON.
+    unsafe { integer_at_the_end(block, used) }
+}
+
+/// The body of [`last_integer`].
+#[inline]
+#[target_feature(enable = "neon")]
+fn integer_at_the_end(block: &[u8; 16], used: &[u8; 16]) -> u64 {
+    let (first, last) = integers(values(block, used));
+    first * 100_000_000 + last
+}
+
+/// Returns the values of the digits in `block` that `used` has, and zeros for all others.
+#[inline]
+#[target_feature(enable = "neon")]
+fn values(block: &[u8; 16], used: &[u8; 16]) -> uint8x16_t {
+    vandq_u8(veorq_u8(load(block), vdupq_n_u8(b'0')), load(used))
+}
+
+/// Returns how many digits `block` starts with.
+///
+/// The memory safety of the parser depends on this being right, because the parser steps over that many bytes without a
+/// check.
+#[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+#[inline]
+pub(crate) fn digits_in_block(block: &[u8; 16]) -> usize {
+    // SAFETY: `scan` declares this module only for targets that have NEON.
+    unsafe { count_digits(block) }
+}
+
+/// The body of [`digits_in_block`]. A digit has a value below 10, and every other byte has a larger one.
+#[inline]
+#[target_feature(enable = "neon")]
+fn count_digits(block: &[u8; 16]) -> usize {
+    let others = vcgeq_u8(veorq_u8(load(block), vdupq_n_u8(b'0')), vdupq_n_u8(10));
+    let marks = narrow(others);
+    marks.trailing_zeros() as usize / WIDTH
 }
 
 /// Returns the position in `block` of the first byte that can't be in a string as it is: a quotation mark, a backslash

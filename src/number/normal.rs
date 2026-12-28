@@ -17,7 +17,7 @@ use crate::number::{
 
 /// The sign of a number or of an exponent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Sign {
+pub(crate) enum Sign {
     /// Zero or above.
     Plus,
     /// Below zero, or a zero that's written with a minus.

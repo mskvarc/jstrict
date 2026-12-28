@@ -6,12 +6,105 @@
 
 use crate::scan::{stops::Stops, structure::Marks};
 use core::{
-    arch::x86_64::{__m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_min_epu8, _mm_movemask_epi8, _mm_or_si128, _mm_set1_epi8, _mm_xor_si128},
+    arch::x86_64::{
+        __m128i,
+        _mm_add_epi16,
+        _mm_and_si128,
+        _mm_cmpeq_epi8,
+        _mm_cvtsi128_si64,
+        _mm_loadu_si128,
+        _mm_madd_epi16,
+        _mm_min_epu8,
+        _mm_movemask_epi8,
+        _mm_mullo_epi16,
+        _mm_or_si128,
+        _mm_packs_epi32,
+        _mm_set_epi64x,
+        _mm_set1_epi8,
+        _mm_set1_epi16,
+        _mm_set1_epi32,
+        _mm_srli_epi16,
+        _mm_xor_si128,
+    },
     ptr,
 };
 
 /// The number of bits that a byte has in the marks.
 pub(crate) const WIDTH: usize = 1;
+
+/// Returns the integers whose eight digits have the bytes of `first` and of `second`, as `digits` explains.
+#[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+#[inline]
+pub(crate) fn two_integers(first: u64, second: u64) -> (u64, u64) {
+    // SAFETY: `scan` declares this module only for targets that have SSE2.
+    unsafe { integers_of_words(first, second) }
+}
+
+/// The body of [`two_integers`].
+#[inline]
+#[target_feature(enable = "sse2")]
+fn integers_of_words(first: u64, second: u64) -> (u64, u64) {
+    integers(_mm_set_epi64x(second.cast_signed(), first.cast_signed()))
+}
+
+/// Returns the integers of eight digits each. Each step multiplies every other number and adds it to its neighbour.
+#[inline]
+#[target_feature(enable = "sse2")]
+fn integers(digits: __m128i) -> (u64, u64) {
+    let tens = _mm_mullo_epi16(_mm_and_si128(digits, _mm_set1_epi16(0xff)), _mm_set1_epi16(10));
+    let pairs = _mm_add_epi16(tens, _mm_srli_epi16::<8>(digits));
+    let fours = _mm_madd_epi16(pairs, _mm_set1_epi32(100 + (1 << 16)));
+    // A sum of four digits is below 2^15, so it stays what it is in half the room.
+    let eights = _mm_madd_epi16(_mm_packs_epi32(fours, fours), _mm_set1_epi32(10_000 + (1 << 16)));
+    let both = _mm_cvtsi128_si64(eights).cast_unsigned();
+    (both & 0xffff_ffff, both >> 32)
+}
+
+/// Returns the integer whose digits are the last ones of `block`, as many as `used` has bytes that are set. It's a block of
+/// [`LAST_BYTES`](crate::scan::digits::LAST_BYTES).
+#[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+#[inline]
+pub(crate) fn last_integer(block: &[u8; 16], used: &[u8; 16]) -> u64 {
+    // SAFETY: `scan` declares this module only for targets that have SSE2.
+    unsafe { integer_at_the_end(block, used) }
+}
+
+/// The body of [`last_integer`].
+#[inline]
+#[target_feature(enable = "sse2")]
+fn integer_at_the_end(block: &[u8; 16], used: &[u8; 16]) -> u64 {
+    let (first, last) = integers(values(block, used));
+    first * 100_000_000 + last
+}
+
+/// Returns the values of the digits in `block` that `used` has, and zeros for all others.
+#[inline]
+#[target_feature(enable = "sse2")]
+fn values(block: &[u8; 16], used: &[u8; 16]) -> __m128i {
+    _mm_and_si128(_mm_xor_si128(load(block), _mm_set1_epi8(0x30)), load(used))
+}
+
+/// Returns how many digits `block` starts with.
+///
+/// The memory safety of the parser depends on this being right, because the parser steps over that many bytes without a
+/// check.
+#[expect(unsafe_code, reason = "the compiler does not know that every target of this module has the vectors")]
+#[inline]
+pub(crate) fn digits_in_block(block: &[u8; 16]) -> usize {
+    // SAFETY: `scan` declares this module only for targets that have SSE2.
+    unsafe { count_digits(block) }
+}
+
+/// The body of [`digits_in_block`]. A digit has a value below 10, so it's the only byte that the minimum with 9 doesn't
+/// change.
+#[inline]
+#[target_feature(enable = "sse2")]
+fn count_digits(block: &[u8; 16]) -> usize {
+    let values = _mm_xor_si128(load(block), _mm_set1_epi8(0x30));
+    let digits = _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_min_epu8(values, _mm_set1_epi8(9)), values));
+    // The upper half of the mask is 0, so there's always a bit that isn't set.
+    (!digits).trailing_zeros() as usize
+}
 
 /// Returns the position in `block` of the first byte that can't be in a string as it is: a quotation mark, a backslash
 /// or a control character (RFC 8259 section 7). Returns `None` only if there isn't one.

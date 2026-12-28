@@ -1,9 +1,10 @@
 //! Finds the byte that ends a string or a run of digits, many bytes at a time.
 //!
-//! `word` looks at eight bytes as one number, on every target, and `digits` turns eight digits into an integer that way. Everything longer is a kernel for the vectors of the
-//! target. `aarch64` has NEON. `x86_64` has SSE2, and a CPU can have more, so there are kernels for several of them.
-//! Every other build uses the ones in `portable`, which take a block as words. That includes a big-endian `aarch64` and
-//! a target whose vectors are turned off, and `--cfg jstrict_scalar` chooses them everywhere.
+//! `word` looks at eight bytes as one number, on every target, and `digits` turns eight digits into an integer that way.
+//! Everything longer is a kernel for the vectors of the target. `aarch64` has NEON. `x86_64` has SSE2, and a CPU can have
+//! more, so there are kernels for several of them. Every other build uses the ones in `portable`, which take a block as
+//! words. That includes a big-endian `aarch64` and a target whose vectors are turned off, and `--cfg jstrict_scalar` chooses
+//! them everywhere.
 //!
 //! A kernel is reached in one of two ways. A loop that's worth compiling several times is a [`Task`](level::Task), and
 //! [`at_best_level`] runs it with the kernels for the CPU at hand. Testing for a CPU feature costs more than scanning a
@@ -17,8 +18,9 @@
 //! # What the parser relies on
 //!
 //! The parser steps over the bytes before an answer without a check, so its memory safety rests on the answers of
-//! [`StringScan`](strings::StringScan), [`stop`] and [`digits`]: no byte that they pass over is a zero byte. `tests`
-//! checks each of them for every byte at every position, and every kernel that the CPU has along with the portable one.
+//! [`StringScan`](strings::StringScan), [`stop`], [`digits`] and [`digits_in_block`]: no byte that they pass over is a zero
+//! byte. `tests` checks each of them for every byte at every position, and every kernel that the CPU has along with the
+//! portable one.
 //!
 //! The writer doesn't rely on any of them for that. Whatever [`stops_in_block`] and [`stops_in_blocks`] answer, what it
 //! writes is UTF-8, as `write::escaped_copy` explains. But with a wrong answer the text it writes wouldn't be JSON.
@@ -58,7 +60,7 @@ cfg_if! {
         #[cfg(test)]
         mod portable;
         pub(crate) use crate::scan::{
-            neon::{Neon as Baseline, WIDTH, stop_in_block, stops_in_block, stops_in_blocks},
+            neon::{Neon as Baseline, WIDTH, stop_in_block, stops_in_block, stops_in_blocks, digits_in_block, last_integer, two_integers},
             one_level::{at_best_level, baseline},
         };
         #[cfg(test)]
@@ -68,8 +70,8 @@ cfg_if! {
         mod portable;
         mod x86_64;
         pub(crate) use crate::scan::x86_64::{
-            choice::{at_best_level, baseline},
-            sse2::{WIDTH, stop_in_block, stops_in_block, stops_in_blocks},
+            choice::{Baseline, at_best_level, baseline},
+            sse2::{WIDTH, stop_in_block, stops_in_block, stops_in_blocks, digits_in_block, last_integer, two_integers},
         };
         #[cfg(test)]
         pub(crate) use crate::scan::x86_64::choice::at_every_level;
@@ -78,7 +80,7 @@ cfg_if! {
         mod portable;
         pub(crate) use crate::scan::{
             one_level::{at_best_level, baseline},
-            portable::{Portable as Baseline, WIDTH, stop_in_block, stops_in_block, stops_in_blocks},
+            portable::{Portable as Baseline, WIDTH, stop_in_block, stops_in_block, stops_in_blocks, digits_in_block, last_integer, two_integers},
         };
         #[cfg(test)]
         pub(crate) use crate::scan::one_level::at_every_level;

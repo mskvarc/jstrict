@@ -17,6 +17,7 @@ mod depth;
 mod deserialize;
 mod deserializer;
 mod error;
+mod from_text;
 mod json_text;
 mod map_error;
 mod plain_number;
@@ -90,6 +91,9 @@ use std::io;
 /// The text isn't JSON, or it doesn't fit the type. Either way the error has the location in the text. If your type
 /// reads JSON out of a JSON string, pass on `format!("{error:#}")`, so that the message ends up with one location and
 /// not two.
+///
+/// To find the location, the text is read into the type a second time. So if something is wrong, a `Deserialize` impl that
+/// does more than read, for example counts or logs, does it twice.
 pub fn from_str<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
     from_slice(text.as_bytes())
 }
@@ -105,10 +109,14 @@ pub fn from_str<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
 ///
 /// # Errors
 ///
-/// The text isn't JSON, or it doesn't fit the type. Either way the error has the location in the text.
+/// The text isn't JSON, or it doesn't fit the type. Either way the error has the location in the text. As with [`from_str`],
+/// the type is then read twice.
 #[doc(alias = "from_reader")]
 pub fn from_slice<T: DeserializeOwned>(text: &[u8]) -> Result<T, Error> {
-    from_value(&Document::parse(text)?)
+    match from_text::read(text) {
+        Some(value) => Ok(value),
+        None => from_value(&Document::parse(text)?),
+    }
 }
 
 /// Reads a type from a document or a value. The type can borrow its strings from there.

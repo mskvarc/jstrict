@@ -20,8 +20,7 @@ const FRACTION_BITS: u32 = 52;
 
 /// From here on, a division isn't tried. An `f64` holds somewhat larger integers too, but this is where the 16th digit
 /// starts, and most lists have numbers with the same number of digits. So the CPU can predict the branch.
-const MOST_DIVIDED: u64 = 1_000_000_000_000_000;
-const _: () = assert!(MOST_DIVIDED < 1 << FRACTION_BITS);
+const MOST_DIVIDED: u64 = 1 << 50;
 
 /// The bits of the `f64` 2^52.
 const TWO_TO_THE_52: u64 = (1023 + 52) << 52;
@@ -32,7 +31,7 @@ const TENS: [f64; 20] = [
 ];
 
 /// A float type of IEEE 754 with at most 64 bits.
-pub(super) trait Binary: Copy + Neg<Output = Self> {
+pub(crate) trait Binary: Copy + Neg<Output = Self> {
     /// The number of bits that are stored of the significand.
     const FRACTION_BITS: u32;
     /// The biased exponent of infinity.
@@ -47,6 +46,9 @@ pub(super) trait Binary: Copy + Neg<Output = Self> {
 
     /// Returns the float with these bits. The type has no more than those that can be set.
     fn of_bits(bits: u64) -> Self;
+
+    /// Whether it's neither infinite nor NaN.
+    fn is_finite(self) -> bool;
 }
 
 impl Binary for f64 {
@@ -72,6 +74,11 @@ impl Binary for f64 {
     fn of_bits(bits: u64) -> f64 {
         f64::from_bits(bits)
     }
+
+    #[inline]
+    fn is_finite(self) -> bool {
+        self.is_finite()
+    }
 }
 
 impl Binary for f32 {
@@ -87,6 +94,11 @@ impl Binary for f32 {
     #[inline]
     fn of_bits(bits: u64) -> f32 {
         f32::from_bits((bits & 0xffff_ffff) as u32)
+    }
+
+    #[inline]
+    fn is_finite(self) -> bool {
+        self.is_finite()
     }
 }
 
@@ -125,10 +137,8 @@ fn bits<F: Binary>(significand: u64, exponent: i64) -> u64 {
     if biased <= 0 {
         return subnormal::<F>(fraction, 1 - biased);
     }
-    // The product is exact here if nothing is below the bits that are cut off. Then it's a tie, and it goes down if the
-    // last bit of the float is 0.
-    if low <= 1 && F::TIES.0 <= exponent && exponent <= F::TIES.1 && fraction & 3 == 1 && fraction << cut == high {
-        fraction &= !1;
+    if low <= 1 {
+        fraction = tie::<F>(fraction, exponent, fraction << cut == high);
     }
     if biased >= F::INFINITE {
         return infinite;
@@ -137,6 +147,15 @@ fn bits<F: Binary>(significand: u64, exponent: i64) -> u64 {
     // The highest bit of the fraction isn't stored, and as a part of this sum it's one more for the exponent. If the
     // fraction has carried into the bit above that, it's two more and all other bits are 0, which is right as well.
     (u64::from(biased.unsigned_abs() - 1) << F::FRACTION_BITS) + fraction
+}
+
+/// Returns `fraction` without its last bit if that's what decides, and the number lies exactly between two floats, of which
+/// the lower one is even. `is_exact` says whether nothing is below the fraction.
+#[cold]
+#[inline(never)]
+fn tie<F: Binary>(fraction: u64, exponent: i32, is_exact: bool) -> u64 {
+    let is_tie = is_exact && F::TIES.0 <= exponent && exponent <= F::TIES.1;
+    if is_tie && fraction & 3 == 1 { fraction & !1 } else { fraction }
 }
 
 /// Returns the bits of a float below the normal ones. `fraction` has one bit more than the type, and `shift` is how many

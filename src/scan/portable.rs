@@ -1,6 +1,8 @@
 //! Scans a block as two words, for a target without vectors.
 
 use crate::scan::{
+    digits,
+    digits::{eight_digits, first_digits},
     level::{Level, Task},
     stop,
     stops::Stops,
@@ -59,6 +61,39 @@ impl StructureScan for Portable {
             }
         }
         marks
+    }
+}
+
+/// Returns the integers whose eight digits have the bytes of `first` and of `second`.
+#[inline]
+pub(crate) fn two_integers(first: u64, second: u64) -> (u64, u64) {
+    (eight_digits(first), eight_digits(second))
+}
+
+/// Returns the integer whose digits are the last ones of `block`, as many as `used` has bytes that are set. It's a block of
+/// [`LAST_BYTES`](crate::scan::digits::LAST_BYTES).
+#[inline]
+pub(crate) fn last_integer(block: &[u8; 16], used: &[u8; 16]) -> u64 {
+    let halves = |block: &[u8; 16]| {
+        let both = u128::from_le_bytes(*block);
+        ((both & 0xffff_ffff_ffff_ffff) as u64, (both >> 64) as u64)
+    };
+    let ((first, last), (first_used, last_used)) = (halves(block), halves(used));
+    eight_digits(first_digits(first, 8) & first_used) * 100_000_000 + eight_digits(first_digits(last, 8) & last_used)
+}
+
+/// Returns how many digits `block` starts with.
+///
+/// The memory safety of the parser depends on this being right, because the parser steps over that many bytes without a
+/// check.
+#[inline]
+pub(crate) fn digits_in_block(block: &[u8; 16]) -> usize {
+    match block.as_chunks() {
+        ([first, second], []) => match digits(*first) {
+            8 => 8 + digits(*second),
+            count => count,
+        },
+        _ => 0,
     }
 }
 

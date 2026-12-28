@@ -3,15 +3,27 @@
 use crate::scan::{
     at_every_level,
     digits,
+    digits::LAST_BYTES,
+    digits_in_block,
+    last_integer,
     level::{Level, Task},
-    portable::{stop_in_block as stop_in_two_words, stops_in_block as stops_in_two_words, stops_in_blocks as stops_in_eight_words},
+    portable::{
+        digits_in_block as digits_in_two_words,
+        last_integer as last_integer_in_two_words,
+        stop_in_block as stop_in_two_words,
+        stops_in_block as stops_in_two_words,
+        stops_in_blocks as stops_in_eight_words,
+        two_integers as two_integers_one_by_one,
+    },
     stop,
     stop_in_block,
     stops::Stops,
     stops_in_block,
     stops_in_blocks,
+    two_integers,
 };
 use alloc::vec::Vec;
+use core::{array, cmp::Ordering};
 use jstrict_oracles::pairs::Random;
 
 /// The bytes on both sides of each border between those that a scan stops at and the others, and some that are one of these
@@ -190,4 +202,56 @@ fn random_blocks_are_judged_right() {
         check(block.map(|byte| byte & 0x3f));
         check(block.map(|byte| b'0' + byte % 11));
     }
+}
+
+/// Every kernel for the digits of two words, with each digit at each position.
+#[test]
+fn two_words_of_digits_are_the_integers_that_they_spell() {
+    for at in 0..16 {
+        for digit in 0..10 {
+            for other in [0, 1, 9] {
+                let mut digits = [other; 16];
+                digits[at] = digit;
+                let integer = |digits: &[u8]| digits.iter().fold(0, |integer, &digit| integer * 10 + u64::from(digit));
+                let word = |digits: &[u8]| u64::from_le_bytes(digits.try_into().unwrap());
+                let (first, second) = digits.split_at(8);
+                let expected = (integer(first), integer(second));
+                assert_eq!(two_integers(word(first), word(second)), expected);
+                assert_eq!(two_integers_one_by_one(word(first), word(second)), expected);
+            }
+        }
+    }
+}
+
+/// The memory safety of the parser depends on this one too.
+#[test]
+fn a_block_starts_with_as_many_digits_as_come_before_the_first_other_byte() {
+    let bytes: Vec<u8> = if cfg!(miri) { Vec::from(BORDERS) } else { (0..=u8::MAX).collect() };
+    for at in 0..=16 {
+        for &byte in bytes.iter().filter(|byte| !byte.is_ascii_digit()) {
+            for (before, behind) in [(b'0', b'9'), (b'9', b'0'), (b'5', b'/'), (b'7', b':'), (b'3', byte)] {
+                let block = array::from_fn(|position| match position.cmp(&at) {
+                    Ordering::Less => before,
+                    Ordering::Equal => byte,
+                    Ordering::Greater => behind,
+                });
+                assert_eq!(digits_in_block(&block), at, "{block:x?}");
+                assert_eq!(digits_in_two_words(&block), at, "{block:x?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_last_digits_of_a_block_are_an_integer_whatever_is_before_them() {
+    const DIGITS: &[u8; 16] = b"9182736450918273";
+    for (count, used) in LAST_BYTES.iter().enumerate() {
+        let expected = DIGITS[16 - count..].iter().fold(0, |integer, digit| integer * 10 + u64::from(digit - b'0'));
+        for other in [b'9', b'.', 0, 0xff] {
+            let block = array::from_fn(|at| if at < 16 - count { other } else { DIGITS[at] });
+            assert_eq!(last_integer(&block, used), expected, "{count}");
+            assert_eq!(last_integer_in_two_words(&block, used), expected, "{count}");
+        }
+    }
+    assert_eq!(last_integer(b"9999999999999999", &[0xff; 16]), 9_999_999_999_999_999);
 }

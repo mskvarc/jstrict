@@ -4,7 +4,10 @@ use crate::{
     error::Error,
     serde::{
         depth::Depth,
-        deserializer::{Deserializer, key::Key},
+        deserializer::{
+            Deserializer,
+            key::{Key, Text},
+        },
         plain_number::Decimals,
     },
     value_ref::{ArrayRef, ArrayRefIter, Member, ObjectRef, ObjectRefMembers},
@@ -97,7 +100,7 @@ impl<'de> MapAccess<'de> for Members<'de> {
     fn next_key_seed<K: DeserializeSeed<'de>>(&mut self, seed: K) -> Result<Option<K::Value>, Error> {
         self.open = self.rest.next();
         let Some(member) = self.open else { return Ok(None) };
-        let key = seed.deserialize(Key::new(member.key(), self.depth));
+        let key = seed.deserialize(Key::new(Text::Plain(member.key()), self.depth));
         key.map(Some).map_err(|error| error.or_at(|| member.key_location()))
     }
 

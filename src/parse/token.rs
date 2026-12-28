@@ -36,7 +36,7 @@ pub(super) struct Tokens<'a, L> {
 
 /// The literals (RFC 8259 section 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Literal {
+pub(crate) enum Literal {
     /// `null`.
     Null,
     /// `false`.
@@ -46,6 +46,7 @@ pub(super) enum Literal {
 }
 
 /// What comes after a value in a container.
+#[derive(Clone, Copy)]
 pub(super) enum Behind<'a> {
     /// A comma. This is the first byte of the token after it.
     Next(Byte<'a>),

@@ -3,7 +3,10 @@
 //! No other format accepts the text of a number, so it gets a Rust number with exactly the same value. If there isn't
 //! one, that's an error. It never gets a number that is only close.
 
-use crate::{message::ShownNumber, number::Number};
+use crate::{
+    message::ShownNumber,
+    number::{Number, measured::ShortInteger},
+};
 use core::fmt;
 
 /// An integer whose text is only digits, after a minus sign if it's negative. Formatting the integer gives you the same
@@ -29,11 +32,10 @@ impl PlainInteger {
         }
     }
 
-    /// Returns the integer if `number` is written with up to 16 digits and nothing else but a sign. `-0` is 0.
+    /// Returns the integer if `number` is written with up to 19 digits and nothing else but a sign. `-0` is 0.
     #[inline]
     pub(super) fn of_short(number: &Number) -> Option<PlainInteger> {
-        let integer = number.to_short_integer()?;
-        Some(u64::try_from(integer).map_or(PlainInteger::I64(integer), PlainInteger::U64))
+        number.to_short_integer().map(PlainInteger::from)
     }
 
     /// Returns the integer, or `None` if `number` has a fraction or an exponent, is `-0`, or needs more than 128 bits.
@@ -50,6 +52,16 @@ impl PlainInteger {
             text.parse().map(PlainInteger::I64).or_else(|_| text.parse().map(PlainInteger::I128)).ok()
         } else {
             text.parse().map(PlainInteger::U64).or_else(|_| text.parse().map(PlainInteger::U128)).ok()
+        }
+    }
+}
+
+impl From<ShortInteger> for PlainInteger {
+    #[inline]
+    fn from(integer: ShortInteger) -> PlainInteger {
+        match integer {
+            ShortInteger::Unsigned(integer) => PlainInteger::U64(integer),
+            ShortInteger::Negative(integer) => PlainInteger::I64(integer),
         }
     }
 }

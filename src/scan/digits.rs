@@ -7,8 +7,31 @@ use crate::scan::word::{HIGH, LOW, first};
 /// In ASCII, the difference between a digit and its value.
 const ZEROS: u64 = LOW * 0x30;
 
-/// The bit that every letter of ASCII has, and neither a digit nor a point or a sign.
-const LETTER: u64 = LOW * 0x40;
+/// For each number of digits up to 16, a block whose last bytes are set for that many digits.
+pub(crate) const LAST_BYTES: [[u8; 16]; 17] = last_bytes();
+
+/// Makes that table.
+const fn last_bytes() -> [[u8; 16]; 17] {
+    let mut table = [[0; 16]; 17];
+    let mut left = table.as_mut_slice();
+    let mut unused = 16;
+    while let Some((block, others)) = left.split_first_mut() {
+        let (_, mut last) = block.split_at_mut(unused);
+        while let Some((byte, rest)) = last.split_first_mut() {
+            *byte = 0xff;
+            last = rest;
+        }
+        left = others;
+        unused = unused.saturating_sub(1);
+    }
+    table
+}
+
+/// Returns the values of the first `count` bytes of `word` as digits, with zeros in front. `count` is from 1 to 8.
+#[inline(always)]
+pub(crate) fn first_digits(word: u64, count: usize) -> u64 {
+    (word ^ ZEROS) << (8 * (8 - count) % 64)
+}
 
 /// Returns the number of digits that `bytes` starts with.
 ///
@@ -31,75 +54,35 @@ fn others(values: u64) -> u64 {
 ///
 /// Neighbours are added up until one number is left: digits to pairs, pairs to fours, and those to eight.
 #[inline(always)]
-fn eight(values: u64) -> u64 {
+pub(crate) fn eight_digits(values: u64) -> u64 {
     let pairs = (values.wrapping_mul(10) + (values >> 8)) & 0x00ff_00ff_00ff_00ff;
     let fours = (pairs.wrapping_mul(100) + (pairs >> 16)) & 0x0000_ffff_0000_ffff;
     (fours.wrapping_mul(10_000) + (fours >> 32)) & 0xffff_ffff
 }
 
-/// For each number of bytes up to eight, a word in which that many of the last bytes have all their bits.
-const LAST_BYTES: [u64; 9] = {
-    let mut masks = [0; 9];
-    let mut mask = 0;
-    let mut rest: &mut [u64] = &mut masks;
-    while let Some((slot, behind)) = rest.split_first_mut() {
-        *slot = mask;
-        mask = mask >> 8 | 0xff << 56;
-        rest = behind;
-    }
-    masks
-};
+/// Returns the values of the last `count` bytes of `word` as digits, with zeros in front. `count` is from 1 to 8.
+#[inline(always)]
+pub(crate) fn last_digits(word: u64, count: usize) -> u64 {
+    let unused = 8 * (8 - count) % 64;
+    (word ^ ZEROS) >> unused << unused
+}
 
-/// The last eight bytes of a number or the eight before them.
-#[derive(Clone, Copy)]
-pub(crate) struct Tail(pub(crate) u64);
+/// Whether there's a letter in a `word` that has only bytes of numbers and zero bytes.
+#[inline(always)]
+pub(crate) fn has_letter(word: u64) -> bool {
+    word & (LOW * 0x40) != 0
+}
 
-impl Tail {
-    /// Returns the integer that the last `count` bytes stand for, which have to be digits. `count` is at most 8.
-    #[inline(always)]
-    pub(crate) fn integer(self, count: usize) -> u64 {
-        eight(self.last_values(count))
-    }
-
-    /// Whether the last `count` bytes are digits. `count` is at most 8.
-    #[inline(always)]
-    pub(crate) fn has_only_digits(self, count: usize) -> bool {
-        others(self.last_values(count)) == 0
-    }
-
-    /// Whether the last byte is the digit 0.
-    #[inline(always)]
-    pub(crate) fn ends_with_zero(self) -> bool {
-        self.0 >> 56 == u64::from(b'0')
-    }
-
-    /// Returns the values of the last `count` bytes as digits, with zeros in front.
-    #[inline(always)]
-    fn last_values(self, count: usize) -> u64 {
-        (self.0 ^ ZEROS) & LAST_BYTES.get(count).copied().unwrap_or(u64::MAX)
-    }
-
-    /// Whether the first `count` bytes are digits.
-    #[inline(always)]
-    pub(crate) fn starts_with_digits(self, count: usize) -> bool {
-        first(others(self.0 ^ ZEROS)) >= count
-    }
-
-    /// Whether there's a letter in the word.
-    #[inline(always)]
-    pub(crate) fn has_letter(self) -> bool {
-        self.0 & LETTER != 0
-    }
-
-    /// Returns the position of the first letter, or 8 if there is none.
-    #[inline(always)]
-    pub(crate) fn first_letter(self) -> usize {
-        first(self.0 & LETTER)
-    }
+/// Whether a `word` that has only bytes of numbers has nothing but digits. It can be made of several words with `&`.
+///
+/// Of all the bytes that a number can have, only the digits have this bit.
+#[inline(always)]
+pub(crate) fn has_only_digits(word: u64) -> bool {
+    !word & (LOW * 0x10) == 0
 }
 
 /// The first eight bytes of a number without its sign.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Head {
     /// The values of the digits. A byte that isn't a digit has 10 or more.
     values: u64,
@@ -132,18 +115,18 @@ impl Head {
         first == 0
     }
 
-    /// Returns the integer that the digits up to the point and `more` digits after it stand for, without the point.
+    /// Returns the values of the digits up to the point and of `more` digits after it, with zeros in front.
     ///
     /// The point has to be in the word, and so do these digits.
     #[inline(always)]
-    pub(crate) fn integer(self, more: usize) -> u64 {
+    pub(crate) fn digits(self, more: usize) -> u64 {
         // The digits before the point move over it, so all of them stand next to each other, with a zero in front.
         let before = (self.point >> 7).wrapping_sub(1);
         let up_to_the_point = (self.point << 1).wrapping_sub(1);
         let joined = (self.values & before) << 8 | self.values & !up_to_the_point;
         // Then the last one moves to the end of the word.
         let unused = 7 - self.whole() - more;
-        eight(joined << (8 * unused))
+        joined << (8 * unused)
     }
 }
 
@@ -162,7 +145,7 @@ pub(crate) fn short_word(text: &[u8]) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use crate::scan::digits::{Head, Tail, short_word};
+    use crate::scan::digits::{Head, eight_digits, first_digits, has_letter, has_only_digits, last_digits, short_word};
 
     /// Eight digits that are all different.
     const DIGITS: [u8; 8] = *b"91728365";
@@ -173,36 +156,31 @@ mod tests {
     }
 
     #[test]
-    fn a_tail_has_the_integer_of_its_last_digits() {
-        for count in 0..=8 {
-            let expected = integer(&DIGITS[8 - count..]);
-            for before in 0..=u8::MAX {
-                let mut bytes = DIGITS;
-                bytes[..8 - count].fill(before);
-                let tail = Tail(u64::from_le_bytes(bytes));
-                assert_eq!(tail.integer(count), expected, "{count}");
-                assert!(tail.has_only_digits(count), "{count}");
+    fn some_digits_at_either_end_are_an_integer() {
+        for count in 1..=8 {
+            for other in 0..=u8::MAX {
+                let (mut first, mut last) = (DIGITS, DIGITS);
+                first[count..].fill(other);
+                last[..8 - count].fill(other);
+                let read = (first_digits(u64::from_le_bytes(first), count), last_digits(u64::from_le_bytes(last), count));
+                let expected = (integer(&DIGITS[..count]), integer(&DIGITS[8 - count..]));
+                assert_eq!((eight_digits(read.0), eight_digits(read.1)), expected, "{count}");
             }
         }
     }
 
     #[test]
-    fn any_other_byte_among_the_digits_is_found() {
+    fn a_byte_that_is_no_digit_is_found_wherever_it_is() {
         for at in 0..8 {
             for byte in 0..=u8::MAX {
                 let mut bytes = DIGITS;
                 bytes[at] = byte;
-                let tail = Tail(u64::from_le_bytes(bytes));
-                assert_eq!(tail.has_only_digits(8), byte.is_ascii_digit(), "{byte} at {at}");
-                assert_eq!(tail.ends_with_zero(), at == 7 && byte == b'0', "{byte} at {at}");
-                let is_letter = byte & 0x40 != 0;
-                assert_eq!(
-                    (tail.has_letter(), tail.first_letter()),
-                    (is_letter, if is_letter { at } else { 8 }),
-                    "{byte} at {at}"
-                );
-                let whole = if byte.is_ascii_digit() { 8 } else { at };
-                assert_eq!(Head::new(u64::from_le_bytes(bytes)).whole(), whole, "{byte} at {at}");
+                let word = u64::from_le_bytes(bytes);
+                assert_eq!(Head::new(word).whole(), if byte.is_ascii_digit() { 8 } else { at }, "{byte} at {at}");
+                if b"0123456789.+-eE".contains(&byte) {
+                    assert_eq!(has_only_digits(word), byte.is_ascii_digit(), "{byte} at {at}");
+                    assert_eq!(has_letter(word), byte.is_ascii_alphabetic(), "{byte} at {at}");
+                }
             }
         }
     }
@@ -214,7 +192,7 @@ mod tests {
                 let mut bytes = DIGITS;
                 bytes[whole] = b'.';
                 let expected = integer(&[&bytes[..whole], &bytes[whole + 1..=whole + more]].concat());
-                assert_eq!(Head::new(u64::from_le_bytes(bytes)).integer(more), expected, "{whole} and {more}");
+                assert_eq!(eight_digits(Head::new(u64::from_le_bytes(bytes)).digits(more)), expected, "{whole} and {more}");
             }
         }
     }

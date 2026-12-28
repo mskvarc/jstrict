@@ -30,6 +30,7 @@ mod recognition;
 mod rounded;
 mod through_a_value;
 mod vectors;
+mod without_a_document;
 mod wrappers;
 mod writing;
 

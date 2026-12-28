@@ -10,8 +10,8 @@
 //! linear in its text.
 
 mod containers;
-mod key;
-mod number;
+pub(super) mod key;
+pub(super) mod number;
 mod variant;
 
 use crate::{

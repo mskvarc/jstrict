@@ -163,14 +163,14 @@ fn keeps_the_registers_of_avx() -> bool {
 mod known {
     //! The baseline of a build for CPUs with AVX2.
 
-    use crate::scan::x86_64::Avx2;
+    pub(crate) use crate::scan::x86_64::Avx2 as Baseline;
 
     /// Returns the level that every CPU has that this build is for.
     #[expect(unsafe_code, reason = "this is where a level comes from")]
     #[inline]
-    pub(crate) fn baseline() -> Avx2 {
+    pub(crate) fn baseline() -> Baseline {
         // SAFETY: the build is for CPUs with these instructions, so the compiler already uses them everywhere.
-        unsafe { Avx2::assume_present() }
+        unsafe { Baseline::assume_present() }
     }
 }
 
@@ -186,16 +186,16 @@ mod known {
 mod known {
     //! The baseline of a build for any CPU.
 
-    use crate::scan::x86_64::Sse2;
+    pub(crate) use crate::scan::x86_64::Sse2 as Baseline;
 
     /// Returns the level that every CPU has that this build is for.
     #[inline]
-    pub(crate) fn baseline() -> Sse2 {
-        Sse2
+    pub(crate) fn baseline() -> Baseline {
+        Baseline
     }
 }
 
-pub(crate) use crate::scan::x86_64::choice::known::baseline;
+pub(crate) use crate::scan::x86_64::choice::known::{Baseline, baseline};
 
 #[cfg(test)]
 mod tests {
