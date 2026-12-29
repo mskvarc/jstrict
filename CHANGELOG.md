@@ -60,6 +60,10 @@
 - look into a raw value without parsing it
 - add JSON Pointer, merge patch and redaction
 
+#### 🐛 Bug Fixes
+
+- guess memory on 32-bit without overflow
+
 #### ⚡ Performance
 
 - find the kind of a value in one comparison
@@ -106,6 +110,7 @@
 
 #### 🧪 Tests
 
+- import AVX2 only where std is used
 - read floats past the range after other text
 - check the output of new types and messages
 - cover random pointers and the new types
