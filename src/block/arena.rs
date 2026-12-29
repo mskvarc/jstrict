@@ -48,6 +48,15 @@ fn step(most: usize, least: usize) -> usize {
     if step < least { most / ALIGN * ALIGN } else { step }
 }
 
+/// Returns how many bytes `left` bytes of a text need if the first `read` ones needed `used`, or `None` if that can't be
+/// calculated.
+///
+/// The product of two sizes is often too large for a `usize` of 32 bits.
+fn in_proportion(left: usize, used: usize, read: usize) -> Option<usize> {
+    let [left, used, read] = [left, used, read.max(1)].map(u64::try_from);
+    usize::try_from(left.ok()?.checked_mul(used.ok()?)? / read.ok()?).ok()
+}
+
 /// What a new piece has to do with beside the text that is still to come.
 #[derive(Clone, Copy)]
 pub(crate) struct Beside {
@@ -325,7 +334,7 @@ impl Arena {
         // everywhere. With the lower one there are few pieces, and with the upper one the start of a text can't ask for much
         // more memory than the text needs.
         let most = left.saturating_mul(used / read.max(1) + 1);
-        let rest = left.checked_mul(used).map_or(most, |product| product / read.max(1));
+        let rest = in_proportion(left, used, read).unwrap_or(most);
         let all = left.saturating_mul(DENSEST).saturating_add(waiting);
         // A list that moves gets room for at least as many parts again.
         rest.clamp(used / 8, used.saturating_mul(8)).max(moving).min(all)
@@ -379,7 +388,20 @@ impl Drop for Arena {
 
 #[cfg(test)]
 mod tests {
-    use super::{ALIGN, step};
+    use super::{ALIGN, in_proportion, step};
+
+    #[test]
+    fn the_rest_of_a_large_text_needs_as_much_as_its_start() {
+        for (left, used, read, expected) in [
+            (0, 5, 5, 0),
+            (300, 7, 2, 1_050),
+            (7, 3, 0, 21),
+            (3_000_000_000, 4_000_000, 3_000_000, 4_000_000_000),
+        ] {
+            assert_eq!(in_proportion(left, used, read), Some(expected), "{left} after {read}");
+        }
+        assert_eq!(in_proportion(usize::MAX, usize::MAX, 1), None);
+    }
 
     #[test]
     fn a_step_is_a_size_of_allocators_and_never_above_the_size() {
