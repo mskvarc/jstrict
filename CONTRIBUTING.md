@@ -145,6 +145,8 @@ The lint levels in `Cargo.toml`, `fuzz/Cargo.toml`, `clippy.toml`, `rustfmt.toml
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org), written in lowercase. The types are `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `style`, `build`, `ci` and `chore`. Mark a breaking change with `!`, as in `feat(parse)!: count columns in bytes`.
 
+The subject has at most 50 characters and says what changes. Most commits need no body. If the reason isn't obvious, the body gives it in a few lines of at most 72 characters. A commit that repairs another one is folded into it as long as neither is pushed.
+
 The changelog is generated from commit messages with `git-cliff` 2.14.2, the version the release workflow uses, and a commit that does not follow the format is left out of it. Never edit `CHANGELOG.md` by hand. A release generates it before the tag is made, with the version and the message the tag will have.
 
 ```sh
