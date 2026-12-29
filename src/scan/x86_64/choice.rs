@@ -183,7 +183,9 @@ pub(crate) use crate::scan::x86_64::choice::known::baseline;
 
 #[cfg(test)]
 mod tests {
-    use crate::scan::x86_64::choice::{AVX2, HIGHEST, SSE2, highest};
+    #[cfg(feature = "std")]
+    use crate::scan::x86_64::choice::AVX2;
+    use crate::scan::x86_64::choice::{HIGHEST, SSE2, highest};
 
     /// The tests leave out what the CPU doesn't have. So a build that forces a level has to say so if it's not the one
     /// that runs, and a build for any CPU has to agree with the standard library.
