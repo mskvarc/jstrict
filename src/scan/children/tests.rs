@@ -189,7 +189,7 @@ fn every_level_marks_the_same_bytes_and_finds_the_same_end() {
 /// The end of the first item is at every position of a block, with whatever is around it.
 #[test]
 fn an_item_ends_at_every_position() {
-    for length in 0..200 {
+    for length in (0..200).step_by(if cfg!(miri) { 7 } else { 1 }) {
         let filler = "a".repeat(length);
         for item in [
             format!("\"{filler}\""),

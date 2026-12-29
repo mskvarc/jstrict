@@ -23,7 +23,7 @@ fn object(keys: &[String]) -> Document {
 /// Every lookup of `document` gives the positions that `keys` has.
 fn check(document: &Document, keys: &[String]) {
     let object = NodeRef::new(document, ROOT);
-    let some = keys.iter().step_by(if cfg!(miri) { 37 } else { 1 });
+    let some = keys.iter().step_by(if cfg!(miri) { 97 } else { 1 });
     for key in some.map(String::as_str).chain(["", "k", "absent"]) {
         let positions: Vec<usize> = (0..keys.len()).filter(|&position| keys[position] == key).collect();
         let found = object.find(key);

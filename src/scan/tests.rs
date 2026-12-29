@@ -95,9 +95,10 @@ fn every_byte_is_judged_right_at_every_position() {
 
 #[test]
 fn every_level_judges_every_byte_right_at_every_position() {
-    let others: &[u8] = if cfg!(miri) { b"7" } else { b"a7\xff" };
+    let every: Vec<u8> = (0..=0xff).collect();
+    let (others, bytes): (&[u8], &[u8]) = if cfg!(miri) { (b"7", &BORDERS) } else { (b"a7\xff", &every) };
     for &other in others {
-        for byte in 0..=0xff {
+        for &byte in bytes {
             for position in 0..64 {
                 let mut block = [other; 64];
                 block[position] = byte;

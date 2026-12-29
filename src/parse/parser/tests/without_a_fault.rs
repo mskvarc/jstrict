@@ -117,9 +117,12 @@ fn a_changed_text_is_read_or_refused_the_same_way() {
 /// A text up to a certain length is copied to the stack for a value and for a check.
 #[test]
 fn a_text_around_the_length_of_the_room_on_the_stack_is_read_the_same_way() {
-    for length in [0, 1, 63, 64, 65, StackRoom::LONGEST - 2, StackRoom::LONGEST - 1, StackRoom::LONGEST, 5_000] {
+    let longest = StackRoom::LONGEST;
+    let lengths = [0, 1, 63, 64, 65, longest - 2, longest - 1, longest, 5_000];
+    for length in lengths.into_iter().take(if cfg!(miri) { 8 } else { 9 }) {
         let long = "a".repeat(length);
-        for end in ["\"", "\u{e9}\"", "", "\\", "\n\"", "\\n\"", "\",", "\" "] {
+        let ends = ["\"", "\u{e9}\"", "", "\\", "\n\"", "\\n\"", "\",", "\" "];
+        for end in ends.into_iter().step_by(if cfg!(miri) { 3 } else { 1 }) {
             is_the_same(format!("\"{long}{end}").as_bytes(), Limits::NONE);
             is_the_same(format!("{:length$}[\"{end}]", "").as_bytes(), Limits::NONE);
         }

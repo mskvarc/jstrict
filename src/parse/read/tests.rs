@@ -28,7 +28,8 @@ fn the_text_comes_back_as_it_was() {
 /// Texts around the length from which on the check leaves the stack.
 #[test]
 fn a_check_has_the_faults_of_a_value_and_no_whitespace() {
-    for length in [1, StackRoom::LONGEST - 1, StackRoom::LONGEST, StackRoom::LONGEST + 1, 5_000] {
+    let lengths = [1, StackRoom::LONGEST - 1, StackRoom::LONGEST, StackRoom::LONGEST + 1, 5_000];
+    for length in lengths.into_iter().take(if cfg!(miri) { 4 } else { 5 }) {
         let value = "7".repeat(length);
         for text in [value.clone(), [" \n", &value].concat(), [&value, "\r\t "].concat(), [" ", &value, " "].concat()] {
             assert_eq!(

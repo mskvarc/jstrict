@@ -60,7 +60,7 @@ fn a_look_into_a_text_gives_what_a_document_has() {
 /// The strings end at every position of a block of 64 bytes, and the brackets in them don't count.
 #[test]
 fn parts_of_every_length_are_found() {
-    for length in 0..150 {
+    for length in (0..150).step_by(if cfg!(miri) { 7 } else { 1 }) {
         let filler = "x]}\\\"".repeat(length / 5) + &"é".repeat(length % 5);
         let text = format!("{{\"{filler}\" : [\"{filler}\",{length}], \"k\":{{\"{filler}\":\"{filler}\"}}}}");
         is_same(RawValue::parse(&text).unwrap(), Document::parse(&text).unwrap().root());

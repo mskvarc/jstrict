@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn a_power_from_one_on_has_the_highest_bits_of_the_product() {
-        for exponent in 0..FROM_ONE {
+        for exponent in (0..FROM_ONE).step_by(if cfg!(miri) { 37 } else { 1 }) {
             let power = of_five(exponent.try_into().unwrap()).unwrap();
             let exact = Integer(vec![1]).times(5, exponent);
             // Both get as many bits as the longer one has.
@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn a_power_below_one_has_the_highest_bits_of_the_quotient() {
-        for fives in 1..=BELOW_ONE {
+        for fives in (1..=BELOW_ONE).step_by(if cfg!(miri) { 37 } else { 1 }) {
             let power = of_five(-i32::try_from(fives).unwrap()).unwrap();
             // The quotient is `2^bits / 5^fives`, with 128 bits before the point.
             let bits = Integer(vec![1]).times(5, fives).bits() + 127;

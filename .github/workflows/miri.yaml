@@ -19,7 +19,7 @@ env:
 # A Dependabot pull request runs the quick check in check.yaml instead.
 jobs:
   miri:
-    name: cargo miri test (${{ matrix.target }})
+    name: cargo miri nextest run (${{ matrix.target }}${{ matrix.cpu && format(', {0}', matrix.cpu) }}, part ${{ matrix.part }})
     if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -30,25 +30,31 @@ jobs:
         # a build for CPUs that have them. That build runs the tests of the kernels alone, because simdutf8 makes a pointer
         # past the end of the text for a prefetch in its AVX2 code, and Miri stops there. i686 has 32-bit pointers, and s390x
         # is big-endian, so it runs the portable kernels on the other byte order.
+        #
+        # Miri interprets one test at a time on one core. nextest starts a Miri for each test, so all cores work, and each
+        # target is cut into parts that run on machines of their own.
+        target: [x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, i686-unknown-linux-gnu, s390x-unknown-linux-gnu]
+        part: [1/4, 2/4, 3/4, 4/4]
         include:
-          - target: x86_64-unknown-linux-gnu
           - target: x86_64-unknown-linux-gnu
             cpu: x86-64-v3
             rustflags: -C target-cpu=x86-64-v3
             tests: "scan::"
-          - target: aarch64-unknown-linux-gnu
-          - target: i686-unknown-linux-gnu
-          - target: s390x-unknown-linux-gnu
+            part: 1/1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install nightly with Miri
         run: rustup toolchain install "$NIGHTLY" --profile minimal --component miri,rust-src
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2
+        with:
+          tool: nextest
+      # The parts of a target build the same, so they share a cache, and the first one saves it.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: ${{ matrix.target }} ${{ matrix.cpu }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          shared-key: miri ${{ matrix.target }} ${{ matrix.cpu }}
+          save-if: ${{ github.ref == 'refs/heads/main' && startsWith(matrix.part, '1/') }}
       # Only the unit tests: the random sequences of `tests/value/` take too long under Miri, and the unit tests cover the unsafe code of the storage.
-      - run: cargo "+$NIGHTLY" miri test --lib --all-features --target ${{ matrix.target }} --locked ${{ matrix.tests }}
+      - run: cargo "+$NIGHTLY" miri nextest run --lib --all-features --target ${{ matrix.target }} --locked --no-fail-fast --partition slice:${{ matrix.part }} ${{ matrix.tests }}
         env:
           MIRIFLAGS: -Zmiri-strict-provenance -Zmiri-symbolic-alignment-check
           RUSTFLAGS: ${{ matrix.rustflags }}

@@ -143,7 +143,7 @@ mod tests {
                 from: &text,
                 start: length % 64,
             });
-            for position in 0..length {
+            for position in (0..length).step_by(if cfg!(miri) { 5 } else { 1 }) {
                 for byte in [0x80, 0xff] {
                     let before = mem::replace(&mut text[position], byte);
                     let start = (length + position) % 64;

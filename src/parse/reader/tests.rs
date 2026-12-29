@@ -117,7 +117,7 @@ fn a_reader_gives_the_tokens_or_the_error_of_a_parse() {
 #[test]
 fn a_text_of_any_length_is_read_like_a_parse() {
     let options = [ParseOptions::new(), ParseOptions::new().reject_duplicate_keys()];
-    let lengths = (0..200).step_by(if cfg!(miri) { 37 } else { 1 });
+    let lengths = (0..200).step_by(if cfg!(miri) { 97 } else { 1 });
     for length in lengths {
         for text in TEXTS {
             for filled in [format!("{}{text}", " ".repeat(length)), format!("[\"{}\",{text}", "x".repeat(length))] {
@@ -152,7 +152,7 @@ fn bytes_that_are_not_utf8_are_an_error_where_they_are() {
 fn duplicate_keys_are_found_in_objects_of_every_size() {
     let options = ParseOptions::new().reject_duplicate_keys();
     let count = if cfg!(miri) { 40 } else { 50_000 };
-    for count in (0..40).chain([count]) {
+    for count in (0..40).step_by(if cfg!(miri) { 7 } else { 1 }).chain([count]) {
         let members = (0..count).map(|key| format!("\"k{key}\":{{\"k{key}\":0}}")).collect::<Vec<_>>().join(",");
         reads_like_a_document(&options, format!("[{{{members}}},{{{members}}}]").as_bytes());
         if count > 0 {

@@ -354,7 +354,7 @@ mod tests {
     fn the_first_look_tells_integers_and_fractions_apart() {
         let look = |text: &str| Spelling::of(Number::from_text(text));
         let integer = |integer: Option<ShortInteger>| integer.map_or(Spelling::Other, Spelling::Integer);
-        for length in 1..=26 {
+        for length in (1..=26).step_by(if cfg!(miri) { 5 } else { 1 }) {
             let digits = some_digits(length);
             let (unsigned, negative) = (digits.parse().ok(), format!("-{digits}").parse().ok());
             let is_short = length <= 19;

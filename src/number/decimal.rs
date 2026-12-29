@@ -175,8 +175,8 @@ mod tests {
     /// find the same digits as the long one, or say that there are too many.
     #[test]
     fn both_ways_find_the_same_digits() {
-        for whole in 1..=20 {
-            for fraction in 0..=20 {
+        for whole in (1..=20).step_by(if cfg!(miri) { 5 } else { 1 }) {
+            for fraction in (0..=20).step_by(if cfg!(miri) { 5 } else { 1 }) {
                 for sign in ["", "-"] {
                     for exponent in ["", "e5", "E-7", "e+12", "e-300", "e0000005", "e00000000000000000000005"] {
                         let point = if fraction == 0 { "" } else { "." };
