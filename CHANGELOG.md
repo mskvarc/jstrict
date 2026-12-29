@@ -101,6 +101,7 @@
 
 #### 👷 CI
 
+- run the tests and Miri faster with nextest
 - run only the kernels under Miri with AVX2
 
 #### 🧪 Tests
