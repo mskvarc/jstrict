@@ -16,7 +16,7 @@ use crate::{
 /// The bytes of an escape such as `\\u00e9`.
 const ESCAPED_UNIT: usize = 6;
 
-/// jstrict 0.16.2 behind the interface.
+/// jstrict 0.16.3 behind the interface.
 pub const PARSER: Parser = Parser {
     name: "jstrict 0.16",
     read,
@@ -26,7 +26,7 @@ pub const PARSER: Parser = Parser {
     departures: &DEPARTURES,
 };
 
-/// Where jstrict 0.16.2 differs from the reference.
+/// Where jstrict 0.16.3 differs from the reference.
 const DEPARTURES: [Departure; 3] = [
     Departure {
         reason: "joins the halves of a surrogate pair with simple escapes between them, where RFC 8259 section 7 wants the two escapes side by side",

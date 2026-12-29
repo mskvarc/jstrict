@@ -11,7 +11,7 @@ publish = false
 [dependencies]
 # Without `std`, which would else be on in every test of the crate that is there to run without it.
 jstrict = { path = "../..", default-features = false }
-jstrict-0-16 = { package = "jstrict", version = "=0.16.2" }
+jstrict-0-16 = { package = "jstrict", version = "=0.16.3" }
 num-bigint = "0.5.1"
 serde = { version = "1.0.230", default-features = false, features = ["std"] }
 serde_json = { version = "=1.0.157", features = ["arbitrary_precision", "float_roundtrip", "preserve_order", "unbounded_depth"] }

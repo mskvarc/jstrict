@@ -14,7 +14,7 @@ publish = false
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 jstrict = { path = "../..", features = ["serde"] }
 serde = { version = "1.0.230", features = ["derive"] }
-tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread"] }
+tokio = { version = "1.55.1", features = ["macros", "net", "rt-multi-thread"] }
 
 [dev-dependencies]
 tower = { version = "0.5.3", features = ["util"] }

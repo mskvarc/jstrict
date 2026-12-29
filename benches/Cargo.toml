@@ -15,7 +15,7 @@ exact = ["serde_json/arbitrary_precision", "serde_json/preserve_order"]
 [dependencies]
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 jstrict = { path = ".." }
-jstrict-0-16 = { package = "jstrict", version = "0.16.2" }
+jstrict-0-16 = { package = "jstrict", version = "0.16.3" }
 serde_json = "1.0.157"
 simd-json = { version = "0.19.0", default-features = false, features = ["runtime-detection"] }
 sonic-rs = "0.5.12"
