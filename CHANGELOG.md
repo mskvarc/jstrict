@@ -1,5 +1,114 @@
 # Changelog
 
+## [1.1.0](https://github.com/mskvarc/jstrict/compare/v1.0.0...v1.1.0) - 2026-12-29
+
+### Highlights
+
+`jstrict` 1.1 is faster and has what a program needs that works on JSON it doesn't want to parse as a whole. Nothing from 1.0 is gone and no signature changed. Everything that 1.0 promises still holds, and "Good to know" lists where you might notice a difference anyway.
+
+**Faster**
+
+- A parsed `Value` lies in one block of memory, where each array, object and long string used to have an allocation of its own. So reading a `Value` takes far fewer steps, dropping it takes one, and a clone shares the block until one of the two is changed.
+- `from_str` and `from_slice` read your types straight from the text, without a document in between.
+- The names of a struct's fields are checked and put in quotation marks when your program is compiled, so writing one copies them. A short string is copied in one block, whatever its length.
+- A document that's written again is copied from its source wherever that's compact already, also around strings with an escape.
+- The parser foresees how long each indentation is, so files made for people read faster. Strings with escapes, numbers and long strings take fewer steps too.
+- `==` of two values, `RawValue` and large objects that you look into only once or twice are faster as well.
+- On x86-64 the parser picks its code for the CPU when it runs, SSE2 or AVX2. You need no compiler flag and no feature.
+
+**Reading without a tree**
+
+- `Reader` goes through a text token by token and keeps nothing but the containers it's inside of. It takes the same texts as a parse and stops with the same errors. `read_raw` takes or skips a whole value.
+- `RawValue::view` takes a text that's known to be JSON apart, one level at a time, and lends you its parts as raw values.
+- `RawValue::is_equivalent` compares two texts by the values they stand for.
+- `to_raw_value` writes a type once, and you can send the result as often as you like.
+
+**Working with values**
+
+- `pointer` and `pointer_mut` follow a JSON Pointer (RFC 6901). It's the way back from the paths that `path_in` and a walk give you.
+- `merge_patch` applies a merge patch (RFC 7396). With `merge_patch_with` you decide what removes a member, for data in which `null` is a value like any other.
+- `one_or_many` goes through the items of an array, or gives you the value itself, for formats that leave out the brackets around a single item.
+- `ArrayRef` has `get`, `first` and `last`, `Object` has `values_mut`, and `sort_all_keys` sorts a value at every depth. A walk knows the key and the depth of its last value.
+
+**Errors, numbers and signatures**
+
+- `redacted` gives you the message of an error without a key, a number or any character of the input, for logs and for answers to strangers.
+- `Rounded` in a field lets a number go through another format, such as YAML, and rounds it, because the type says so. `Deserializer::rounded` does the same for a type that takes any number.
+- `canonical::write_to` writes the RFC 8785 form to a file or a hasher.
+
+### Good to know
+
+- If you refuse duplicate keys, a text that finds no memory for the search for duplicate keys is always an error of the kind `InputTooLarge`. If the text also had a fault, 1.0 could give that fault, although a duplicate key stood in front of it.
+- The parts of a parsed `Value` share one block of memory. If you take a small part out of a large value, it's copied, so it doesn't keep the rest in memory. A larger part can keep the whole block. Because of these copies, taking a large value apart down to its last items is slower than in 1.0.
+- A parsed `Value` can take somewhat more memory than in 1.0, most of all for a small text, because the size of its block is a guess from the start of the text. The `Document` of a large text takes less. If your program keeps many small values, look at what it uses before you deploy.
+- Parsing a `Value` takes a few more kilobytes of the stack than in 1.0, because short texts are built there without an allocation. It doesn't grow with the depth or the length of the text. Check this if you parse on a microcontroller with a small stack.
+- An object of a `Document` with 128 members or more gets its index at the third lookup and no longer when it's parsed. If you look for three keys or more in such an object once and drop the document, that takes longer than in 1.0.
+- An object of a `Value` with 48 members or more gets its index at the third lookup too.
+- `size_hint` is `None` for the lists and maps that `from_str` and `from_slice` read, because nobody has counted them yet. `from_value` still knows the number.
+- If the text has a fault or doesn't fit the type, `from_str` and `from_slice` read it into the type a second time to find the location of the error. A `Deserialize` impl with an effect of its own, such as a counter or a log line, sees both.
+- A few things got slower: reading a long list of short integers into a `Document` or checking it as a `RawValue`, and comparing or checking JSON that is mostly nested arrays. On the x86-64 machine that we measured, the canonical form and the indented text of a long list of objects take longer too.
+
+### Changes
+
+#### 🚀 Features
+
+- **serde:** add `Deserializer::rounded`
+- **serde:** write a type into a raw value
+- **canonical:** write to a file or a hasher
+- **serde:** add `Rounded` for other formats
+- read a text token by token
+- look into a raw value without parsing it
+- add JSON Pointer, merge patch and redaction
+
+#### ⚡ Performance
+
+- find the kind of a value in one comparison
+- **number:** round short numbers in fewer steps
+- **serde:** check field names at compile time
+- write short strings of a value in one block
+- hash a value on its own storage
+- **number:** read long fractions with one load
+- **write:** copy compact JSON around escapes
+- pass a reference to a value in two registers
+- go through a document in half of the steps
+- **parse:** inline the builder of a value
+- **number:** find the end 8 digits at a time
+- **parse:** skip indentation in one go
+- **scan:** speed up strings of 17 to 80 bytes
+- **parse:** read valid texts in one function
+- keep a parsed value in one block of memory
+- **serde:** read types without a document
+- step over raw value parts 64 bytes at a time
+- **parse:** read strings and escapes faster
+- **document:** copy less while reading long texts
+- **document:** index large objects lazily
+- **number:** convert short numbers without a loop
+- **parse:** use AVX2 where the CPU has it
+- compare two values in fewer steps
+
+#### 🔧 Refactor
+
+- give error messages their own files
+
+#### 📚 Documentation
+
+- limit commit messages to 50/72
+- rewrite the readme and examples, add docs/
+
+#### 👷 CI
+
+- run only the kernels under Miri with AVX2
+
+#### 🧪 Tests
+
+- read floats past the range after other text
+- check the output of new types and messages
+- cover random pointers and the new types
+
+#### 🧹 Chores
+
+- set the version to 1.1.0
+
 ## [1.0.0](https://github.com/mskvarc/jstrict/releases/tag/v1.0.0) - 2026-12-27
 
 ### Highlights
