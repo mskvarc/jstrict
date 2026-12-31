@@ -4,6 +4,7 @@
 
 mod equality;
 mod integers;
+mod parts;
 mod reading_floats;
 mod short_texts;
 mod writing_floats;

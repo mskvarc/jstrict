@@ -216,7 +216,7 @@ pub use crate::{
     error::{Error, ErrorKind},
     kind::Kind,
     location::Location,
-    number::{InvalidNumber, NonFinite, Number, NumberBuf},
+    number::{InvalidNumber, NonFinite, Number, NumberBuf, NumberParts},
     parse::{ParseError, ParseErrorKind, ParseOptions, Reader, Token},
     raw_value::RawValue,
     raw_view::RawView,

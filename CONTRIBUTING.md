@@ -28,7 +28,7 @@ A module is named after what it owns, and a module `value` is `src/value.rs` wit
 | `kind`, `span`, `location` | `Kind`, `Span` and `Location` |
 | `message`, `pointer` | what the messages of errors have in common, and the steps of a JSON Pointer |
 | `scan`, `memory`, `same_text`, `index`, `inline_text` | the vector kernels, allocations that can fail, the comparison of short texts, the hash index of a large object, and the storage of a short text |
-| `number` | `Number`, `NumberBuf`, the grammar of a number and its conversions |
+| `number` | `Number`, `NumberBuf`, `NumberParts`, the grammar of a number and its conversions |
 | `shape_error`, `raw_value` | `ShapeError` and `RawValue` |
 | `value` | `Value`, `Array`, `Object` and `Str`, what changes them, and `From` for the types of Rust |
 | `document` | `Document` and its table of nodes |

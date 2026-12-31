@@ -2,7 +2,8 @@
 //!
 //! [`Number`] is the text of a JSON number as written, and [`NumberBuf`] owns one. `grammar` decides what counts as a
 //! number. `integer` and `float` convert the text to Rust numbers and back, and `float_text` writes the text of a
-//! float. `normal` is the value of a text regardless of its spelling, and `equality` compares and hashes by that.
+//! float. `parts` takes a text apart, `normal` is its value regardless of the spelling, and `equality` compares and
+//! hashes by that.
 
 mod buf;
 mod decimal;
@@ -15,11 +16,13 @@ mod integer;
 pub(crate) mod measured;
 pub(crate) mod nearest;
 pub(crate) mod normal;
+mod parts;
 
 pub(crate) use crate::number::float::push_nearest_double;
 pub use crate::number::{
     buf::NumberBuf,
     error::{InvalidNumber, NonFinite},
+    parts::NumberParts,
 };
 
 use alloc::borrow::ToOwned;
@@ -41,6 +44,8 @@ use core::{fmt, ptr};
 /// - `TryFrom` converts to every Rust number type, or returns a [`ShapeError`](crate::ShapeError) that names the
 ///   number. `u16::try_from(number)?` reads a port, and `u16::try_from(&number)?` does the same for a [`NumberBuf`].
 ///   `f64` and `f32` round to the nearest float, and integers are never rounded.
+/// - [`parts`](Number::parts) returns the minus, the integer, the fraction and the exponent as written, for a decimal
+///   type or a rule about digits.
 ///
 /// `==` and `Hash` use the exact value (RFC 6902 section 4.6). So `1.0` equals `1`, and two long numbers are only equal
 /// if every digit agrees. To compare the spelling, use [`as_str`](Number::as_str). Numbers aren't ordered, because JSON

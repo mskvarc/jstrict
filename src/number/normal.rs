@@ -48,11 +48,8 @@ pub(super) struct Normal<'a> {
 impl<'a> Normal<'a> {
     /// Returns the value of `number`.
     pub(super) fn of(number: &'a Number) -> Normal<'a> {
-        let (sign, unsigned) = Sign::split(number.as_str());
-        let (whole, rest) = split_digits(unsigned);
-        let (fraction, rest) = rest.strip_prefix('.').map_or(("", rest), split_digits);
-        let exponent = rest.trim_start_matches(['e', 'E']);
-        let (digits, point) = Digits::of(whole, fraction);
+        let parts = number.parts();
+        let (digits, point) = Digits::of(parts.integer(), parts.fraction().unwrap_or(""));
         if digits.is_empty() {
             return Normal {
                 sign: Sign::Plus,
@@ -61,9 +58,9 @@ impl<'a> Normal<'a> {
             };
         }
         Normal {
-            sign,
+            sign: parts.sign,
             digits,
-            exponent: Exponent::of(exponent, point),
+            exponent: Exponent::of(parts.exponent().unwrap_or(""), point),
         }
     }
 
@@ -88,12 +85,6 @@ impl<'a> Normal<'a> {
         let power = 10_u128.checked_pow(zeros.try_into().ok()?)?;
         self.digits.to_u128()?.checked_mul(power)
     }
-}
-
-/// Splits `text` after the digits that it starts with. If there's nothing after them, the second part is empty.
-fn split_digits(text: &str) -> (&str, &str) {
-    let end = text.bytes().position(|byte| !byte.is_ascii_digit());
-    end.and_then(|end| text.split_at_checked(end)).unwrap_or((text, ""))
 }
 
 /// Whether two numbers have the same value. Numbers with the same text always do.

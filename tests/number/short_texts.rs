@@ -3,6 +3,8 @@
 use jstrict::{InvalidNumber, NumberBuf};
 use jstrict_oracles::reference;
 
+use crate::parts::joined;
+
 /// The digits that the grammar and the rounding tell apart, and everything else that a number can have.
 const BYTES: [u8; 9] = *b"0159-+.eE";
 
@@ -33,6 +35,7 @@ fn check(text: &str) {
     );
     let Ok(number) = found else { return };
     assert_eq!((number.as_str(), number.to_string()), (text, text.to_owned()));
+    assert_eq!(joined(&number), text.replace('E', "e"));
     assert_eq!(number.to_f64_rounded(), text.parse().ok().filter(|double: &f64| double.is_finite()), "{text}");
     assert_eq!(number.to_f32_rounded(), text.parse().ok().filter(|single: &f32| single.is_finite()), "{text}");
     let digits = integer(text).unwrap_or_default();

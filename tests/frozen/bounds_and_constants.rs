@@ -380,3 +380,19 @@ fn the_types_of_1_1_have_the_auto_traits_and_shorten() {
     #[cfg(feature = "serde")]
     is_shared_and_moved_freely::<(jstrict::Rounded<Value>, jstrict::Rounded<NumberBuf>, jstrict::Rounded<ValueRef<'_>>)>();
 }
+
+/// The type that came with 1.2.0 keeps the promises of all the others.
+#[test]
+fn the_type_of_1_2_has_the_auto_traits_shortens_and_is_copied() {
+    use jstrict::NumberParts;
+    fn number_parts<'short, 'long: 'short>(long: NumberParts<'long>) -> NumberParts<'short> {
+        long
+    }
+    let _: fn(NumberParts<'static>) -> NumberParts<'static> = number_parts;
+    is_shared_and_moved_freely::<NumberParts<'_>>();
+    is_copied::<NumberParts<'_>>();
+    // The methods take the parts themselves, so each can be passed on as it is.
+    let _: fn(NumberParts<'static>) -> bool = NumberParts::has_minus;
+    let _: fn(NumberParts<'static>) -> &'static str = NumberParts::integer;
+    let _: [fn(NumberParts<'static>) -> Option<&'static str>; 2] = [NumberParts::fraction, NumberParts::exponent];
+}

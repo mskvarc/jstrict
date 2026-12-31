@@ -48,6 +48,25 @@ fn a_number_is_its_text() {
 }
 
 #[test]
+fn a_number_has_the_parts_that_it_is_written_with() {
+    for (text, minus, integer, fraction, exponent) in [
+        ("0", false, "0", None, None),
+        ("-0", true, "0", None, None),
+        ("120", false, "120", None, None),
+        ("1.50", false, "1", Some("50"), None),
+        ("0.001", false, "0", Some("001"), None),
+        ("1e5", false, "1", None, Some("5")),
+        ("-12.500E+007", true, "12", Some("500"), Some("+007")),
+        ("1e-999999999999999999999", false, "1", None, Some("-999999999999999999999")),
+    ] {
+        let number = number(text);
+        let parts = number.parts();
+        assert_eq!((parts.has_minus(), parts.integer()), (minus, integer), "{text}");
+        assert_eq!((parts.fraction(), parts.exponent()), (fraction, exponent), "{text}");
+    }
+}
+
+#[test]
 fn an_integer_type_reads_the_value_and_not_the_spelling() {
     macro_rules! check {
         ($($name:ident)*) => {$(
