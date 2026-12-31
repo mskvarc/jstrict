@@ -214,6 +214,25 @@ fn a_program_makes_an_error_with_words_of_its_own() {
 }
 
 #[test]
+fn a_program_adds_the_place_that_an_error_does_not_know() {
+    let document = Document::parse("[\n  \"1,5\"]").unwrap();
+    let string = item(&document).location();
+    let error = Error::from("1,5".parse::<NumberBuf>().unwrap_err());
+    assert_eq!((error.location(), error.clone().or_at(|| None)), (None, error.clone()));
+    let located = error.clone().or_at(|| string);
+    assert_eq!((located.kind(), located.location()), (ErrorKind::InvalidNumber, string));
+    assert_eq!((located.invalid_number(), format!("{located:#}")), (error.invalid_number(), error.to_string()));
+    assert!(located.to_string().starts_with(&error.to_string()) && located.to_string().len() > error.to_string().len());
+    // The first place counts, and nobody looks for another one.
+    let mut asked = false;
+    let kept = located.clone().or_at(|| {
+        asked = true;
+        document.root().location()
+    });
+    assert_eq!((kept, asked), (located, false));
+}
+
+#[test]
 fn an_error_has_what_it_is_about() {
     let unexpected = error(&STRICT, "[1, \u{e9}]");
     assert_eq!((unexpected.unexpected(), unexpected.key()), (Some('\u{e9}'), None));

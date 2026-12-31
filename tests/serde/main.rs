@@ -3,7 +3,7 @@
 //! `writing` and `reading` have a type for each case of serde's data model. `attributes` has the attributes of serde that
 //! change how data flows, and `buffers` those that make it go through a buffer. `vectors` and `outputs` have where a text
 //! goes, and `through_a_value` compares the text of a type with that of the value it turns into. `places` looks at the line,
-//! the column and the message of errors.
+//! the column and the message of errors, and `own_deserializer` at those of a deserializer that a program has written.
 //!
 //! `numbers` follows the text of a number between types of the crate, and `formats` its value into six other formats.
 //! `raw_values` has the type of the crate that keeps the text of a value, and `raw_types` those of `serde_json` and sonic-rs.
@@ -20,6 +20,7 @@ mod formats;
 mod numbers;
 #[cfg(feature = "std")]
 mod outputs;
+mod own_deserializer;
 mod panics;
 mod places;
 mod properties;

@@ -27,6 +27,16 @@ impl TypeMessage {
     pub(crate) fn new(text: Box<str>, redacted: RedactedMessage) -> TypeMessage {
         TypeMessage { text, redacted }
     }
+
+    /// Removes `end` from the end of the message, if it's there.
+    ///
+    /// A type can put the message of an error about the same value into one of its own. That message already ends with
+    /// the location, which would show up twice once this message gets it too.
+    pub(super) fn remove_end(&mut self, end: &str) {
+        if let Some(without) = self.text.strip_suffix(end) {
+            self.text = without.into();
+        }
+    }
 }
 
 /// Two messages with the same text are equal, wherever they come from.

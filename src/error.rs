@@ -3,6 +3,7 @@
 //! Each method returns the narrowest error it can have. [`Error`] is what they all convert into, for a function that
 //! does several things. The functions that go through serde return it too.
 
+mod location;
 mod message;
 #[cfg(feature = "serde")]
 mod type_message;
@@ -19,8 +20,6 @@ use crate::{
     shape_error::ShapeError,
 };
 use alloc::boxed::Box;
-#[cfg(feature = "serde")]
-use alloc::format;
 use core::{convert::Infallible, error, fmt};
 
 /// Any error of the crate.
@@ -29,7 +28,7 @@ use core::{convert::Infallible, error, fmt};
 /// throughout. The functions that go through serde return it directly.
 ///
 /// `Display` writes the message of the error inside. If the error knows its location, the message ends with it, and
-/// `{error:#}` leaves it out.
+/// `{error:#}` leaves it out. [`or_at`](Error::or_at) adds the location to an error that doesn't know it.
 ///
 /// # What a message can contain
 ///
@@ -105,8 +104,17 @@ use core::{convert::Infallible, error, fmt};
 /// ```
 #[derive(Clone, PartialEq, Eq)]
 pub struct Error {
-    /// The error inside. The box keeps a `Result` small.
-    held: Box<Held>,
+    /// The error inside and its location. The box keeps a `Result` small.
+    details: Box<Details>,
+}
+
+/// What an [`Error`] knows.
+#[derive(Clone, PartialEq, Eq)]
+struct Details {
+    /// The error inside.
+    held: Held,
+    /// The location that [`Error::or_at`] has added. It's only there if the error inside has none itself.
+    added: Option<Location>,
 }
 
 /// What an [`Error`] holds.
@@ -124,12 +132,7 @@ enum Held {
     NonFinite(NonFinite),
     /// From a type with `Serialize` or `Deserialize`.
     #[cfg(feature = "serde")]
-    Serde {
-        /// What serde or the type says.
-        message: TypeMessage,
-        /// The location of the value it's about, if that is part of a document.
-        location: Option<Location>,
-    },
+    Serde(TypeMessage),
 }
 
 /// What an [`Error`] is about.
@@ -172,32 +175,14 @@ impl Error {
     /// An error with this message and no location yet.
     #[cfg(feature = "serde")]
     pub(crate) fn from_serde(message: TypeMessage) -> Error {
-        Error::holding(Held::Serde { message, location: None })
-    }
-
-    /// Adds the location that `locate` finds, if the error comes from serde and doesn't have one yet.
-    ///
-    /// A type can put the message of an error about the same value into one of its own. That message already ends with
-    /// the location, so it's removed there to keep it from showing up twice.
-    #[cfg(feature = "serde")]
-    pub(crate) fn or_at(mut self, locate: impl FnOnce() -> Option<Location>) -> Error {
-        if let Held::Serde {
-            message,
-            location: location @ None,
-        } = &mut *self.held
-        {
-            *location = locate();
-            let end = location.map(|location| format!(" at {location}"));
-            if let Some(without) = end.and_then(|end| message.text.strip_suffix(&*end)) {
-                message.text = without.into();
-            }
-        }
-        self
+        Error::holding(Held::Serde(message))
     }
 
     /// Wraps `held`.
     fn holding(held: Held) -> Error {
-        Error { held: Box::new(held) }
+        Error {
+            details: Box::new(Details { held, added: None }),
+        }
     }
 
     /// Returns what the error is about.
@@ -214,38 +199,14 @@ impl Error {
     #[doc(alias = "is_data")]
     #[must_use]
     pub fn kind(&self) -> ErrorKind {
-        match &*self.held {
+        match &self.details.held {
             Held::Parse(_) => ErrorKind::Parse,
             Held::Shape(_) => ErrorKind::Shape,
             Held::Canonical(_) => ErrorKind::Canonical,
             Held::InvalidNumber(_) => ErrorKind::InvalidNumber,
             Held::NonFinite(_) => ErrorKind::NonFinite,
             #[cfg(feature = "serde")]
-            Held::Serde { .. } => ErrorKind::Serde,
-        }
-    }
-
-    /// Returns the location in the text, or `None` if the JSON is a [`Value`](crate::Value) or the error isn't about
-    /// JSON.
-    ///
-    /// ```
-    /// use jstrict::{Error, Value};
-    ///
-    /// if let Err(error) = Value::parse("[1,\n}").map_err(Error::from) {
-    ///     assert!(error.location().is_some());
-    /// }
-    /// ```
-    #[doc(alias = "line")]
-    #[doc(alias = "column")]
-    #[must_use]
-    pub fn location(&self) -> Option<Location> {
-        match &*self.held {
-            Held::Parse(error) => Some(error.location()),
-            Held::Shape(error) => error.location(),
-            Held::Canonical(error) => error.location(),
-            Held::InvalidNumber(_) | Held::NonFinite(_) => None,
-            #[cfg(feature = "serde")]
-            Held::Serde { location, .. } => *location,
+            Held::Serde(_) => ErrorKind::Serde,
         }
     }
 
@@ -261,11 +222,11 @@ impl Error {
     /// ```
     #[must_use]
     pub fn parse_error(&self) -> Option<&ParseError> {
-        match &*self.held {
+        match &self.details.held {
             Held::Parse(error) => Some(error),
             Held::Shape(_) | Held::Canonical(_) | Held::InvalidNumber(_) | Held::NonFinite(_) => None,
             #[cfg(feature = "serde")]
-            Held::Serde { .. } => None,
+            Held::Serde(_) => None,
         }
     }
 
@@ -281,11 +242,11 @@ impl Error {
     /// ```
     #[must_use]
     pub fn shape_error(&self) -> Option<&ShapeError> {
-        match &*self.held {
+        match &self.details.held {
             Held::Shape(error) => Some(error),
             Held::Parse(_) | Held::Canonical(_) | Held::InvalidNumber(_) | Held::NonFinite(_) => None,
             #[cfg(feature = "serde")]
-            Held::Serde { .. } => None,
+            Held::Serde(_) => None,
         }
     }
 
@@ -305,11 +266,11 @@ impl Error {
     /// ```
     #[must_use]
     pub fn canonical_error(&self) -> Option<&CanonicalError> {
-        match &*self.held {
+        match &self.details.held {
             Held::Canonical(error) => Some(error),
             Held::Parse(_) | Held::Shape(_) | Held::InvalidNumber(_) | Held::NonFinite(_) => None,
             #[cfg(feature = "serde")]
-            Held::Serde { .. } => None,
+            Held::Serde(_) => None,
         }
     }
 
@@ -325,11 +286,11 @@ impl Error {
     /// ```
     #[must_use]
     pub fn invalid_number(&self) -> Option<&InvalidNumber> {
-        match &*self.held {
+        match &self.details.held {
             Held::InvalidNumber(error) => Some(error),
             Held::Parse(_) | Held::Shape(_) | Held::Canonical(_) | Held::NonFinite(_) => None,
             #[cfg(feature = "serde")]
-            Held::Serde { .. } => None,
+            Held::Serde(_) => None,
         }
     }
 }
