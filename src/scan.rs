@@ -65,6 +65,10 @@ cfg_if! {
         };
         #[cfg(test)]
         pub(crate) use crate::scan::one_level::at_every_level;
+        /// Whether the parser counts the digits of a number with [`digits_in_block`], 16 at a time, and not with
+        /// [`digits()`], eight at a time. A vector of this target takes longer than a word to hand its answer to the
+        /// general registers, and a number waits for that answer.
+        pub(crate) const DIGITS_IN_BLOCKS: bool = false;
     } else if #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(jstrict_scalar)))] {
         #[cfg(test)]
         mod portable;
@@ -77,6 +81,10 @@ cfg_if! {
         pub(crate) use crate::scan::x86_64::choice::Baseline;
         #[cfg(test)]
         pub(crate) use crate::scan::x86_64::choice::at_every_level;
+        /// Whether the parser counts the digits of a number with [`digits_in_block`], 16 at a time, and not with
+        /// [`digits()`], eight at a time. A vector of this target hands its answer over as fast as a word does, and with
+        /// 16 bytes a number of ordinary length needs no second step, whose jump the CPU would have to guess.
+        pub(crate) const DIGITS_IN_BLOCKS: bool = true;
     } else {
         mod one_level;
         mod portable;
@@ -86,5 +94,8 @@ cfg_if! {
         };
         #[cfg(test)]
         pub(crate) use crate::scan::one_level::at_every_level;
+        /// Whether the parser counts the digits of a number with [`digits_in_block`], 16 at a time, and not with
+        /// [`digits()`], eight at a time. Without vectors a block is two words, so it's the same work twice.
+        pub(crate) const DIGITS_IN_BLOCKS: bool = false;
     }
 }

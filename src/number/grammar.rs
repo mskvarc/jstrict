@@ -20,8 +20,8 @@ pub(crate) trait Cursor: Copy {
     /// Moves to the first position from here on that isn't a digit.
     fn skip_digits(self) -> Self;
 
-    /// The same where many digits are likely, and where nobody waits for the position. It takes longer to find the end of
-    /// a few of them.
+    /// The same where many digits are likely, and where nobody waits for the position. Where it isn't the same function,
+    /// it takes longer to find the end of a few of them.
     fn skip_many_digits(self) -> Self;
 }
 

@@ -18,6 +18,9 @@ impl Cursor for Byte<'_> {
     #[expect(unsafe_code, reason = "a step over what the scan has passed needs no check")]
     #[inline(always)]
     fn skip_digits(self) -> Self {
+        if scan::DIGITS_IN_BLOCKS {
+            return self.skip_many_digits();
+        }
         let mut place = self.place;
         loop {
             match scan::digits(*place.read()) {

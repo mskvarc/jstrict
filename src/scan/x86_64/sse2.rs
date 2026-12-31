@@ -9,6 +9,7 @@ use core::{
     arch::x86_64::{
         __m128i,
         _mm_add_epi16,
+        _mm_adds_epu8,
         _mm_and_si128,
         _mm_cmpeq_epi8,
         _mm_cvtsi128_si64,
@@ -24,6 +25,7 @@ use core::{
         _mm_set1_epi16,
         _mm_set1_epi32,
         _mm_srli_epi16,
+        _mm_sub_epi8,
         _mm_xor_si128,
     },
     ptr,
@@ -95,15 +97,15 @@ pub(crate) fn digits_in_block(block: &[u8; 16]) -> usize {
     unsafe { count_digits(block) }
 }
 
-/// The body of [`digits_in_block`]. A digit has a value below 10, so it's the only byte that the minimum with 9 doesn't
-/// change.
+/// The body of [`digits_in_block`]. A digit has a value below 10, so it's the only byte that stays below 0x80 when 0x76
+/// is added to its value.
 #[inline]
 #[target_feature(enable = "sse2")]
 fn count_digits(block: &[u8; 16]) -> usize {
-    let values = _mm_xor_si128(load(block), _mm_set1_epi8(0x30));
-    let digits = _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_min_epu8(values, _mm_set1_epi8(9)), values));
-    // The upper half of the mask is 0, so there's always a bit that isn't set.
-    (!digits).trailing_zeros() as usize
+    // The sum saturates, so a value of 0x8a or more, which would wrap, keeps its highest bit too.
+    let values = _mm_sub_epi8(load(block), _mm_set1_epi8(0x30));
+    let others = _mm_movemask_epi8(_mm_adds_epu8(values, _mm_set1_epi8(0x76))).cast_unsigned();
+    if others == 0 { 16 } else { others.trailing_zeros() as usize }
 }
 
 /// Returns the position in `block` of the first byte that can't be in a string as it is: a quotation mark, a backslash
