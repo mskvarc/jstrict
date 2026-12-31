@@ -29,22 +29,21 @@ use crate::{
     serde::{depth::Depth, deserializer::number, json_text, plain_number::Decimals, recognition::OwnQuestions},
 };
 use alloc::string::String;
-use core::marker::PhantomData;
 use serde_core::{
     Deserializer,
-    de::{DeserializeOwned, DeserializeSeed, Error as _, Visitor},
+    de::{DeserializeSeed, Error as _, Visitor},
     forward_to_deserialize_any,
 };
 
-/// Reads a type from a text, or returns `None` if anything was wrong with the text or the type.
-pub(super) fn read<T: DeserializeOwned>(text: &[u8]) -> Option<T> {
+/// Reads a text with `seed`, or returns `None` if anything was wrong with the text or the type.
+pub(super) fn read<T, S: for<'a> DeserializeSeed<'a, Value = T>>(text: &[u8], seed: S) -> Option<T> {
     read_text(text, |cursor| {
         let mut reading = Reading {
             cursor,
             decoded: String::new(),
             is_spoiled: false,
         };
-        let value = reading.part(PhantomData, Depth::of_a_type()).ok()?;
+        let value = reading.part(seed, Depth::of_a_type()).ok()?;
         (!reading.is_spoiled && reading.cursor.is_at_end()).then_some(value)
     })
 }
@@ -369,9 +368,15 @@ impl<'de> Deserializer<'de> for Part<'_, 'de> {
 
 #[cfg(test)]
 mod tests {
-    use crate::serde::from_text::read;
+    use crate::serde::from_text;
     use alloc::{collections::BTreeMap, string::String, vec, vec::Vec};
-    use serde_core::de::IgnoredAny;
+    use core::marker::PhantomData;
+    use serde_core::de::{DeserializeOwned, IgnoredAny};
+
+    /// Reads a type, which is a seed that knows nothing else.
+    fn read<T: DeserializeOwned>(text: &[u8]) -> Option<T> {
+        from_text::read(text, PhantomData)
+    }
 
     /// What fits is read here and not by way of a document, which nobody would notice from outside.
     #[test]

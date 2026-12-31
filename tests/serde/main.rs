@@ -9,7 +9,7 @@
 //! `raw_values` has the type of the crate that keeps the text of a value, and `raw_types` those of `serde_json` and sonic-rs.
 //! `properties` has random values, `recognition` types and wrappers that ask whether a format is human readable, `wrappers`
 //! those that change what goes through them, `panics` types that catch the panic of a part, and `depth` values with more
-//! levels than the stack has room for.
+//! levels than the stack has room for. `seeds` reads texts with a seed in place of a type.
 //!
 //! The comparison with `serde_json` is the package in `tests/serde-json/`.
 
@@ -29,6 +29,7 @@ mod raw_values;
 mod reading;
 mod recognition;
 mod rounded;
+mod seeds;
 mod through_a_value;
 mod vectors;
 mod without_a_document;

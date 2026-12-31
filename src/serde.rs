@@ -3,7 +3,7 @@
 //! `serializer` turns any type into a [`Value`], `text` writes any type as JSON, and `serialize` writes the types of
 //! the crate into any format. `deserializer` turns a value or a document into any type, and `deserialize` reads the
 //! types of the crate from any format. `error` lets serde make an [`Error`], and `map_error` has what a type can do
-//! wrong with a map.
+//! wrong with a map. `from_text` reads a type without a document in between, and `seed` starts it.
 //!
 //! If both sides are jstrict, numbers and containers keep their text. `recognition` finds out whether the other side is
 //! jstrict, and `json_text` is how the text gets across. `buffer` gets the text of a number through a buffer of serde,
@@ -24,6 +24,7 @@ mod plain_number;
 mod raw_value;
 mod recognition;
 mod rounded;
+mod seed;
 mod serialize;
 mod serializer;
 mod text;
@@ -32,10 +33,11 @@ pub use crate::serde::{
     deserializer::Deserializer,
     raw_value::to_raw_value,
     rounded::Rounded,
+    seed::{from_slice_seed, from_str_seed},
     serializer::{SerializeArray, SerializeObject, Serializer},
 };
 
-use crate::{document::Document, error::Error, value::Value, value_ref::ValueRef};
+use crate::{error::Error, value::Value, value_ref::ValueRef};
 use alloc::{string::String, vec::Vec};
 use core::marker::PhantomData;
 use serde_core::{Deserialize, Serialize, de::DeserializeOwned};
@@ -44,7 +46,7 @@ use std::io;
 
 /// Reads a type from a JSON text.
 ///
-/// For a [`Value`] or a [`Document`], use its own `parse`. [`from_value`] explains how numbers are read.
+/// For a [`Value`] or a [`Document`](crate::Document), use its own `parse`. [`from_value`] explains how numbers are read.
 ///
 /// ```
 /// use serde::Deserialize;
@@ -94,6 +96,8 @@ use std::io;
 ///
 /// To find the location, the text is read into the type a second time. So if something is wrong, a `Deserialize` impl that
 /// does more than read, for example counts or logs, does it twice.
+///
+/// If your type needs to know something that isn't in the text, read it with [`from_str_seed`].
 pub fn from_str<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
     from_slice(text.as_bytes())
 }
@@ -113,10 +117,7 @@ pub fn from_str<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
 /// the type is then read twice.
 #[doc(alias = "from_reader")]
 pub fn from_slice<T: DeserializeOwned>(text: &[u8]) -> Result<T, Error> {
-    match from_text::read(text) {
-        Some(value) => Ok(value),
-        None => from_value(&Document::parse(text)?),
-    }
+    from_slice_seed(text, PhantomData)
 }
 
 /// Reads a type from a document or a value. The type can borrow its strings from there.
@@ -190,7 +191,7 @@ pub fn from_value<'a, T: Deserialize<'a>>(value: impl Into<ValueRef<'a>>) -> Res
 /// The length of the text isn't known in advance. So a short text can take a few hundred bytes of memory, and a long
 /// one twice its length. If you keep the text around, [`shrink_to_fit`](String::shrink_to_fit) frees the rest.
 ///
-/// A [`Value`] and a [`Document`] have their own `to_string` from `Display`, which can't fail.
+/// A [`Value`] and a [`Document`](crate::Document) have their own `to_string` from `Display`, which can't fail.
 ///
 /// For indented JSON, use `format!("{:#}", to_value(&value)?)`.
 ///
@@ -344,7 +345,7 @@ pub fn to_writer<T: ?Sized + Serialize>(out: impl io::Write, value: &T) -> io::R
 
 /// Turns a type into a value.
 ///
-/// For a [`Document`] or a part of one, use `Value::from`.
+/// For a [`Document`](crate::Document) or a part of one, use `Value::from`.
 ///
 /// Every member that the type writes is kept, even if it writes a key twice. Bytes become an array of numbers, and a
 /// key that's a number or a boolean becomes its text.

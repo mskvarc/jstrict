@@ -30,6 +30,8 @@ mod rounded_numbers;
 #[cfg(feature = "serde")]
 mod rounding_on_request;
 #[cfg(feature = "serde")]
+mod seeds;
+#[cfg(feature = "serde")]
 mod through_serde;
 #[cfg(feature = "serde")]
 mod wrapped_deserializer;
