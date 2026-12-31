@@ -1,11 +1,16 @@
 //! `RawValue::parse` and `RawValue::parse_bytes` against `Value::parse`: the same texts, the same errors, and the text of the value as it stands.
+//! The constructors that skip the check give the same raw value for a text that the check takes.
 
 use jstrict::{Document, ParseErrorKind, RawValue, Value, json};
 use proptest::{prelude::*, sample::select};
+#[cfg(debug_assertions)]
+use std::panic::catch_unwind;
 
 use crate::limits::{change, texts, value};
 
-/// Checks that every way to make a raw value of `text` has the answer of `Value::parse`.
+/// Checks that every way to make a raw value of `text` has the answer of `Value::parse`, and that the unchecked ways give
+/// the text of the value that the check found.
+#[expect(unsafe_code, reason = "the constructors that skip the check are unsafe to call")]
 fn check(text: &str) {
     let expected = Value::parse(text);
     let borrowed = RawValue::parse(text).map(RawValue::as_str);
@@ -15,6 +20,14 @@ fn check(text: &str) {
         (Ok(borrowed), Ok(owned), Ok(value)) => {
             assert_eq!((borrowed, owned.as_str()), (text.trim_matches([' ', '\t', '\r', '\n']), borrowed));
             assert!(Value::parse(borrowed).unwrap().is_identical(&value));
+            // SAFETY: `RawValue::parse` has returned `borrowed`, which is the value without the whitespace around it.
+            let unchecked = unsafe { RawValue::from_str_unchecked(borrowed) };
+            // SAFETY: the same text.
+            let kept = unsafe { RawValue::from_string_unchecked(String::from(borrowed)) };
+            assert_eq!(
+                (unchecked.as_str(), unchecked.as_str().as_ptr(), kept.as_str()),
+                (borrowed, borrowed.as_ptr(), borrowed)
+            );
         }
         (Err(borrowed), Err(owned), Err(expected)) => assert_eq!((&borrowed, &owned), (&expected, &expected), "{text}"),
         (borrowed, owned, expected) => panic!("{borrowed:?}, {owned:?} and {expected:?} for {text}"),
@@ -93,6 +106,21 @@ fn a_string_without_room_to_spare_stays_where_it_is() {
     let place = text.as_ptr();
     let raw: Box<RawValue> = String::from(text).try_into().unwrap();
     assert_eq!((raw.as_str(), raw.as_str().as_ptr()), ("[1, 2, 3]", place));
+}
+
+/// Without debug assertions nothing looks at the text, and what a raw value with such a text does is undefined.
+#[cfg(debug_assertions)]
+#[test]
+#[expect(unsafe_code, reason = "the constructors that skip the check are unsafe to call")]
+fn a_build_with_debug_assertions_stops_an_unchecked_text_that_is_no_value_alone() {
+    for text in ["", " 1", "1 2", "[1,]"] {
+        // SAFETY: none. The text is no value alone on purpose, and the assertion stops the call before a raw value exists.
+        let borrowed = catch_unwind(|| unsafe { RawValue::from_str_unchecked(text) }.as_str().len());
+        assert!(borrowed.is_err(), "{text:?}");
+        // SAFETY: none, as above.
+        let kept = catch_unwind(|| unsafe { RawValue::from_string_unchecked(String::from(text)) }.as_str().len());
+        assert!(kept.is_err(), "{text:?}");
+    }
 }
 
 #[test]

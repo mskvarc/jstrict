@@ -20,9 +20,11 @@ use core::{fmt, ptr};
 ///   because the parser already did it. `Box::<RawValue>::from(value)` copies a part of a document as written, and
 ///   writes a [`Value`](crate::Value) as compact JSON.
 /// - `raw.to_owned()` returns a `Box<RawValue>`. `Arc::from(raw)` makes an `Arc<RawValue>` from a reference or a box.
+/// - [`RawValue::from_str_unchecked`] and [`RawValue::from_string_unchecked`] skip the check, for a text that was
+///   checked before. They're `unsafe`, because everything that takes a raw value relies on its text.
 ///
-/// However you get one, it starts and ends with the value, with no whitespace around it. You can't make one from a text
-/// that isn't JSON.
+/// However you get one, it starts and ends with the value, with no whitespace around it. Safe code can't make one from
+/// a text that isn't JSON.
 ///
 /// To look inside, use [`view`](RawValue::view), which finds the items or members one by one, or
 /// [`Document::parse(raw)`](crate::Document::parse) if you need more than a few of them. There's no `==`, because it

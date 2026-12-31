@@ -10,6 +10,9 @@
 //! nodes.
 //!
 //! `path` reads a text again to find the path to a location in it.
+//!
+//! A `RawValue` comes from the check of `read`. Its two unchecked constructors are here as well, because a build with
+//! debug assertions runs that check for them.
 
 mod build;
 #[cfg(feature = "serde")]
@@ -201,6 +204,113 @@ impl RawValue {
     #[doc(alias = "from_utf8")]
     pub fn parse_bytes(bytes: &[u8]) -> Result<&RawValue, ParseError> {
         read::check_value_in_bytes(bytes).map(RawValue::from_text)
+    }
+
+    /// Borrows a text as a raw value without checking it.
+    ///
+    /// Use it for a text that was checked before and that nothing has changed since, such as one that you stored after
+    /// [`parse`](RawValue::parse) accepted it. It costs nothing, where a check reads the whole text again. For an
+    /// `Arc<RawValue>`, pass the result to `Arc::from`, which copies the text once.
+    ///
+    /// ```
+    /// use jstrict::{ParseError, RawValue};
+    ///
+    /// /// The rows of a table, which only takes the text of a JSON value.
+    /// struct Table {
+    ///     rows: Vec<String>,
+    /// }
+    ///
+    /// impl Table {
+    ///     fn insert(&mut self, text: &str) -> Result<(), ParseError> {
+    ///         self.rows.push(RawValue::parse(text)?.as_str().to_owned());
+    ///         Ok(())
+    ///     }
+    ///
+    ///     fn row(&self, index: usize) -> Option<&RawValue> {
+    ///         let text = self.rows.get(index)?;
+    ///         // SAFETY: `insert` is the only way into `rows`, and it stores the text of a value that was checked.
+    ///         Some(unsafe { RawValue::from_str_unchecked(text) })
+    ///     }
+    /// }
+    ///
+    /// let mut table = Table { rows: Vec::new() };
+    /// table.insert(" [1.50, 2]\n")?;
+    /// assert_eq!(table.row(0).map(RawValue::as_str), Some("[1.50, 2]"));
+    /// # Ok::<(), ParseError>(())
+    /// ```
+    ///
+    /// # Safety
+    ///
+    /// `text` has to be one JSON value with nothing around it, not even whitespace. That's a text that
+    /// [`parse`](RawValue::parse) returns as it is, or one that it refuses for its length alone.
+    ///
+    /// Everything that takes a `RawValue` relies on this, as code relies on a `str` being UTF-8, and unsafe code may
+    /// too. With any other text the behaviour is undefined, here and wherever the raw value goes.
+    ///
+    /// # Panics
+    ///
+    /// In a build with debug assertions, if `text` breaks that rule. Other builds don't look at it.
+    #[expect(unsafe_code, reason = "the caller answers for the text, which every other `RawValue` has from a check")]
+    #[must_use]
+    pub unsafe fn from_str_unchecked(text: &str) -> &RawValue {
+        debug_assert!(is_value_alone(text), "{NOT_A_VALUE_ALONE}");
+        RawValue::from_text(text)
+    }
+
+    /// Keeps a text as a raw value without checking it.
+    ///
+    /// It's [`from_str_unchecked`](RawValue::from_str_unchecked) for a `String` that you don't need anymore, as
+    /// `Box::<RawValue>::try_from` is for [`parse`](RawValue::parse). The box is exactly as large as the text, so a
+    /// `String` with room to spare may move.
+    ///
+    /// ```
+    /// use jstrict::RawValue;
+    ///
+    /// /// An array of `items`, each written as it is.
+    /// fn array_of(items: &[&RawValue]) -> Box<RawValue> {
+    ///     let mut text = String::from("[");
+    ///     for (position, item) in items.iter().enumerate() {
+    ///         if position > 0 {
+    ///             text.push(',');
+    ///         }
+    ///         text.push_str(item.as_str());
+    ///     }
+    ///     text.push(']');
+    ///     // SAFETY: values with commas between them and brackets around them are an array (RFC 8259 section 5).
+    ///     unsafe { RawValue::from_string_unchecked(text) }
+    /// }
+    ///
+    /// let items = [RawValue::parse("1.50")?, RawValue::parse(r#"{"a": null}"#)?];
+    /// assert_eq!(array_of(&items).as_str(), r#"[1.50,{"a": null}]"#);
+    /// # Ok::<(), jstrict::ParseError>(())
+    /// ```
+    ///
+    /// # Safety
+    ///
+    /// Same as [`from_str_unchecked`](RawValue::from_str_unchecked).
+    ///
+    /// # Panics
+    ///
+    /// Same as [`from_str_unchecked`](RawValue::from_str_unchecked).
+    #[expect(unsafe_code, reason = "the caller answers for the text, which every other `RawValue` has from a check")]
+    #[must_use]
+    pub unsafe fn from_string_unchecked(text: String) -> Box<RawValue> {
+        debug_assert!(is_value_alone(&text), "{NOT_A_VALUE_ALONE}");
+        RawValue::from_box(text.into_boxed_str())
+    }
+}
+
+/// What a build with debug assertions says about the text of an unchecked [`RawValue`] that breaks the rule.
+const NOT_A_VALUE_ALONE: &str = "the text of an unchecked `RawValue` has to be one JSON value with nothing around it";
+
+/// Whether `text` is one JSON value with nothing around it, which is what a [`RawValue`] holds.
+///
+/// A text that's too long for a parse, or for the memory that the check needs, counts as one. A raw value has no limit
+/// of length, because a value that was built in memory can be written into one.
+fn is_value_alone(text: &str) -> bool {
+    match read::check_value(text) {
+        Ok(value) => value.len() == text.len(),
+        Err(error) => error.kind() == ParseErrorKind::InputTooLarge,
     }
 }
 

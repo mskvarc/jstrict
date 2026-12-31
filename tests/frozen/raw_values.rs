@@ -78,6 +78,18 @@ fn a_raw_value_can_be_owned_and_shared() {
     assert_eq!(from_value.each_ref().map(|raw| raw.as_str()), [SPELLED, COMPACT, COMPACT]);
 }
 
+#[test]
+#[expect(unsafe_code, reason = "the constructors that skip the check are unsafe to call")]
+fn an_unchecked_raw_value_has_the_text_that_it_got() {
+    assert_eq!(RawValue::parse(SPELLED).map(RawValue::as_str), Ok(SPELLED));
+    // SAFETY: `SPELLED` is one JSON value with nothing around it, which the line above has found.
+    let borrowed: &'static RawValue = unsafe { RawValue::from_str_unchecked(SPELLED) };
+    assert_eq!((borrowed.as_str(), borrowed.as_str().as_ptr()), (SPELLED, SPELLED.as_ptr()));
+    // SAFETY: the same text.
+    let owned: Box<RawValue> = unsafe { RawValue::from_string_unchecked(String::from(SPELLED)) };
+    assert_eq!(owned.as_str(), SPELLED);
+}
+
 /// A type with a part that it keeps as it is.
 #[cfg(feature = "serde")]
 #[derive(Serialize, Deserialize)]
