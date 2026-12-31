@@ -7,6 +7,7 @@ use std::borrow::Cow;
 const TEXT: &str = "{ \"a\" : [ 1.50 , \"x\\n\" , \"y\" , { } ,[]] ,\n\"\\u0061\":null,\"b\":{\"c\":true, \"d\" :-0 } }";
 
 /// The value that `raw` stands for, put together from what its views give.
+#[expect(unreachable_patterns, reason = "the last arm stays, because no line of a frozen test may go")]
 fn value_of(raw: &RawValue) -> Value {
     match raw.view() {
         RawView::Null => Value::Null,
@@ -107,4 +108,17 @@ fn one_value_or_many_are_the_items_of_an_array_or_the_value_itself() {
             assert_eq!((values.next(), values.len()), (None, 0), "{key}");
         }
     }
+}
+
+#[test]
+fn a_match_on_the_six_kinds_of_a_view_is_complete() {
+    let kinds = ["null", "true", "1.50", "\"a\"", "[1]", "{\"a\":1}"].map(|text| match RawValue::parse(text).unwrap().view() {
+        RawView::Null => Kind::Null,
+        RawView::Bool(_) => Kind::Bool,
+        RawView::Number(_) => Kind::Number,
+        RawView::String(_) => Kind::String,
+        RawView::Array(_) => Kind::Array,
+        RawView::Object(_) => Kind::Object,
+    });
+    assert_eq!(kinds, [Kind::Null, Kind::Bool, Kind::Number, Kind::String, Kind::Array, Kind::Object]);
 }

@@ -16,7 +16,8 @@ use alloc::borrow::Cow;
 /// A [`RawValue`] taken apart by one level, so that you can `match` on it.
 ///
 /// It's to a [`RawValue`] what [`View`](crate::View) is to a [`ValueRef`](crate::ValueRef). The parts of an array or an
-/// object are raw values again.
+/// object are raw values again. A `match` that names all six variants needs no `_`, because JSON has no other kind of
+/// value.
 ///
 /// ```
 /// use jstrict::{RawValue, RawView};
@@ -37,7 +38,6 @@ use alloc::borrow::Cow;
 /// # Ok::<(), jstrict::ParseError>(())
 /// ```
 #[derive(Clone, Debug)]
-#[non_exhaustive]
 pub enum RawView<'a> {
     /// The literal `null`.
     Null,
