@@ -5,6 +5,7 @@ use crate::{
     memory::NoMemory,
     number::{InvalidNumber, Number, grammar},
 };
+use alloc::borrow::ToOwned;
 use core::{borrow::Borrow, fmt, ops::Deref, str::FromStr};
 
 /// A JSON number that owns its text, as `String` owns a `str`.
@@ -92,10 +93,7 @@ impl FromStr for NumberBuf {
     type Err = InvalidNumber;
 
     fn from_str(text: &str) -> Result<NumberBuf, InvalidNumber> {
-        match grammar::measure(text.as_bytes()) {
-            Ok(end) if end == text.len() => Ok(NumberBuf::from_text(text)),
-            Ok(offset) | Err(offset) => Err(InvalidNumber::new(offset)),
-        }
+        Number::parse(text).map(Number::to_owned)
     }
 }
 

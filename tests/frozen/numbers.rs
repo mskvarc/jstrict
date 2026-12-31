@@ -1,6 +1,7 @@
 //! The text of numbers, and the numbers of Rust that they turn into and come from.
 
 use jstrict::{Document, InvalidNumber, Number, NumberBuf, Value};
+use std::ptr;
 
 /// The number with this text.
 fn number(text: &str) -> NumberBuf {
@@ -44,6 +45,38 @@ fn a_number_is_its_text() {
             Some(offset),
             "{text:?}"
         );
+    }
+}
+
+#[test]
+fn a_number_borrows_a_text_of_any_length() {
+    fn borrowed(text: &str) -> Result<&Number, InvalidNumber> {
+        Number::parse(text)
+    }
+
+    let long = format!("-{digits}.{digits}e-{digits}", digits = "1234567890".repeat(10));
+    for text in ["0", "-0", "1.50", "1E+400", &long] {
+        let number = borrowed(text).unwrap();
+        assert!(ptr::eq(number.as_str(), text), "{text}");
+        assert_eq!(number, &text.parse::<NumberBuf>().unwrap(), "{text}");
+    }
+    for (text, offset) in [
+        ("", 0),
+        ("-", 1),
+        (" 1", 0),
+        ("1 ", 1),
+        ("+1", 0),
+        ("01", 1),
+        (".5", 0),
+        ("1.", 2),
+        ("1e", 2),
+        ("1,5", 1),
+        ("NaN", 0),
+        ("\"1\"", 0),
+        ("1é", 1),
+    ] {
+        assert_eq!(borrowed(text).map_err(|error| error.offset()), Err(offset), "{text}");
+        assert_eq!(text.parse::<NumberBuf>().map_err(|error| error.offset()), Err(offset), "{text}");
     }
 }
 

@@ -31,8 +31,9 @@ use core::{fmt, ptr};
 /// The text of a JSON number, exactly as written.
 ///
 /// `Number` is to [`NumberBuf`] what `str` is to `String`, so you always have it behind a reference. The text keeps
-/// every digit, and it's only converted to a Rust number when you ask for it. If you need to keep a number while you
-/// change the value it came from, use `number.to_owned()`, because `clone` only copies the reference.
+/// every digit, and it's only converted to a Rust number when you ask for it. You get one from a value, or from a text
+/// with [`parse`](Number::parse). If you need to keep a number while you change the value it came from, use
+/// `number.to_owned()`, because `clone` only copies the reference.
 ///
 /// - [`to_i64`](Number::to_i64), [`to_u64`](Number::to_u64), [`to_i128`](Number::to_i128) and
 ///   [`to_u128`](Number::to_u128) look at the value and not at the spelling, so `1e3` is 1000 and `1.0` is 1. They
@@ -84,6 +85,38 @@ impl Number {
         // `text`. It's up to the caller that the text is a number, and no unsafe code relies on it.
         let number = unsafe { &*raw };
         number
+    }
+
+    /// Checks the text of a number and borrows it.
+    ///
+    /// Use it to look at a number that you have as text, such as a parameter of a query or a column of a database. It
+    /// allocates nothing, whatever the length of the number. To keep the number, use `text.parse::<NumberBuf>()`, which
+    /// accepts the same texts and copies them.
+    ///
+    /// ```
+    /// use jstrict::{InvalidNumber, Number};
+    ///
+    /// /// Whether a price has two decimal places at most.
+    /// fn is_in_cents(price: &str) -> Result<bool, InvalidNumber> {
+    ///     let parts = Number::parse(price)?.parts();
+    ///     Ok(parts.exponent().is_none() && parts.fraction().is_none_or(|digits| digits.len() <= 2))
+    /// }
+    ///
+    /// assert!(is_in_cents("10.50")?);
+    /// assert!(!is_in_cents("10.505")?);
+    /// assert!(is_in_cents("10,50").is_err());
+    /// # Ok::<(), InvalidNumber>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The text isn't a number as RFC 8259 section 6 defines it. That includes a text with whitespace around the
+    /// number, one that starts with `+`, and one with a zero in front, such as `01`.
+    pub fn parse(text: &str) -> Result<&Number, InvalidNumber> {
+        match grammar::measure(text.as_bytes()) {
+            Ok(end) if end == text.len() => Ok(Number::from_text(text)),
+            Ok(offset) | Err(offset) => Err(InvalidNumber::new(offset)),
+        }
     }
 
     /// Returns the text as written.
