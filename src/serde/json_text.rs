@@ -33,6 +33,11 @@ pub(super) const NUMBER_NAME: &str = "jstrict::Number";
 /// string comes with its quotation marks and escapes, and under [`NAME`] it doesn't.
 pub(super) const RAW_NAME: &str = "jstrict::RawValue";
 
+/// Whether one of the crate's types asks a deserializer for JSON by this name.
+pub(super) fn is_asked_for_by(name: &str) -> bool {
+    [NAME, NUMBER_NAME, RAW_NAME].contains(&name)
+}
+
 /// The structs of other crates whose only field is JSON as text. These are the number and the raw value of
 /// `serde_json`, and the same two of sonic-rs.
 const OTHER_NAMES: [&str; 4] = [

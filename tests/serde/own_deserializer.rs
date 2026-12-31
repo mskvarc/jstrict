@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, marker::PhantomData};
 
-use jstrict::{Deserializer as JsonDeserializer, Document, Error, ErrorKind, Member, NumberBuf, Value, ValueRef, View};
+use jstrict::{Array, Deserializer as JsonDeserializer, Document, Error, ErrorKind, Member, NumberBuf, Object, RawValue, Rounded, Value, ValueRef, View};
 use serde::{
     Deserialize,
     Deserializer,
@@ -60,7 +60,11 @@ impl<'de> Deserializer<'de> for Renaming<'de> {
     }
 
     fn deserialize_newtype_struct<V: Visitor<'de>>(self, name: &'static str, visitor: V) -> Result<V::Value, Error> {
-        self.written.deserialize_newtype_struct(name, visitor)
+        if JsonDeserializer::is_json_newtype(name) {
+            self.written.deserialize_newtype_struct(name, visitor)
+        } else {
+            visitor.visit_newtype_struct(self)
+        }
     }
 
     fn is_human_readable(&self) -> bool {
@@ -153,6 +157,35 @@ fn an_error_has_the_place_of_the_innermost_value_and_its_path_as_written() {
         let without = read::<Entity>(&Value::from(&document)).unwrap_err();
         assert_eq!((without.location(), without.to_string()), (None, format!("{error:#}")));
     }
+}
+
+/// A newtype struct around a type with renamed members.
+#[derive(Debug, PartialEq, Deserialize)]
+struct Fast(Speed);
+
+/// Every type that takes JSON as it is, next to one that does not.
+#[derive(Debug, Deserialize)]
+struct Kept {
+    fast: Fast,
+    value: Value,
+    array: Array,
+    object: Object,
+    number: NumberBuf,
+    raw: Box<RawValue>,
+    rounded: Rounded<Value>,
+}
+
+#[test]
+fn a_type_of_the_crate_gets_its_json_unchanged_and_a_newtype_struct_the_new_names() {
+    let inner = format!(r#"{{ "v": [{{"@id": {LONG}}}] }}"#);
+    let text = format!(r#"{{"fast": {{"v": 5}}, "v": {inner}, "array": [{inner}], "object": {inner}, "number": {LONG}, "raw": {inner}, "rounded": {inner}}}"#);
+    let kept: Kept = read(&Document::parse(&text).unwrap()).unwrap();
+    let expected = Value::parse(&inner).unwrap();
+    assert_eq!(kept.fast, Fast(Speed { value: 5 }));
+    assert!(kept.value.is_identical(&expected) && kept.rounded.get().is_identical(&expected));
+    assert!(kept.array.first().is_some_and(|item| item.is_identical(&expected)));
+    assert_eq!(kept.object.to_string(), expected.to_string());
+    assert_eq!((kept.number.as_str(), kept.raw.as_str()), (LONG, inner.as_str()));
 }
 
 /// The members that a type has no field for.

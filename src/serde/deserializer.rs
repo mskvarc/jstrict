@@ -28,7 +28,8 @@ use serde_core::{
 /// Reads a document or a value through serde.
 ///
 /// You need it when some code asks for a serde deserializer, for example to run a `DeserializeSeed` or to put a wrapper
-/// from another crate around it. For everything else, [`from_value`](crate::from_value) is shorter.
+/// from another crate around it. For everything else, [`from_value`](crate::from_value) is shorter. If you write a
+/// wrapper yourself, [`is_json_newtype`](Deserializer::is_json_newtype) tells you what to leave alone.
 ///
 /// ```
 /// use jstrict::{Deserializer, Document};
@@ -104,6 +105,88 @@ impl<'a> Deserializer<'a> {
             decimals: Decimals::Rounded,
             ..self
         }
+    }
+
+    /// Whether a type of this crate asks for JSON as it is by calling `deserialize_newtype_struct` with this `name`.
+    ///
+    /// You need it in a deserializer of your own that changes what it reads, such as names or strings, and has one of
+    /// these inside. A [`Value`], an [`Array`], an [`Object`], a [`NumberBuf`], a [`RawValue`] and a [`Rounded`] in
+    /// your type ask for all of their JSON at once. Pass such a name on to the `Deserializer` together with the visitor,
+    /// and they get the JSON unchanged. If you treat it like any other newtype struct, you may change a string and miss
+    /// the strings inside of an array.
+    ///
+    /// Compare names with this method only. Which names there are, and what the visitor gets, can change in any release.
+    ///
+    /// The types only ask this way if your `is_human_readable` passes the question on, as it does here. Otherwise they
+    /// read their JSON from you part by part, which a `&RawValue` can't do.
+    ///
+    /// ```
+    /// use jstrict::{Deserializer, Error, Value, ValueRef, json};
+    /// use serde::{Deserialize, de::Visitor, forward_to_deserialize_any};
+    ///
+    /// /// Reads a string without the spaces around it.
+    /// struct Trimmed<'a> {
+    ///     value: ValueRef<'a>,
+    ///     json: Deserializer<'a>,
+    /// }
+    ///
+    /// impl<'a> Trimmed<'a> {
+    ///     fn new(value: &'a Value) -> Trimmed<'a> {
+    ///         Trimmed {
+    ///             value: value.into(),
+    ///             json: Deserializer::new(value),
+    ///         }
+    ///     }
+    /// }
+    ///
+    /// impl<'de> serde::Deserializer<'de> for Trimmed<'de> {
+    ///     type Error = Error;
+    ///
+    ///     fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+    ///         match self.value.as_str() {
+    ///             Some(text) => visitor.visit_borrowed_str(text.trim()),
+    ///             None => self.json.deserialize_any(visitor),
+    ///         }
+    ///     }
+    ///
+    ///     fn deserialize_newtype_struct<V: Visitor<'de>>(
+    ///         self,
+    ///         name: &'static str,
+    ///         visitor: V,
+    ///     ) -> Result<V::Value, Error> {
+    ///         if Deserializer::is_json_newtype(name) {
+    ///             self.json.deserialize_newtype_struct(name, visitor)
+    ///         } else {
+    ///             visitor.visit_newtype_struct(self)
+    ///         }
+    ///     }
+    ///
+    ///     fn is_human_readable(&self) -> bool {
+    ///         self.json.is_human_readable()
+    ///     }
+    ///
+    ///     forward_to_deserialize_any! {
+    ///         bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+    ///         bytes byte_buf option unit unit_struct seq tuple tuple_struct map
+    ///         struct enum identifier ignored_any
+    ///     }
+    /// }
+    ///
+    /// let name = json!(" Ada ");
+    /// assert_eq!(String::deserialize(Trimmed::new(&name))?, "Ada");
+    /// assert_eq!(Value::deserialize(Trimmed::new(&name))?, " Ada ");
+    /// # Ok::<(), Error>(())
+    /// ```
+    ///
+    /// [`Array`]: crate::Array
+    /// [`NumberBuf`]: crate::NumberBuf
+    /// [`Object`]: crate::Object
+    /// [`RawValue`]: crate::RawValue
+    /// [`Rounded`]: crate::Rounded
+    /// [`Value`]: crate::Value
+    #[must_use]
+    pub fn is_json_newtype(name: &str) -> bool {
+        json_text::is_asked_for_by(name)
     }
 
     /// Creates a deserializer for a part at `depth`.
