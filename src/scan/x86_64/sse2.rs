@@ -1,8 +1,10 @@
 //! The kernels for SSE2, which every `x86_64` has.
 //!
 //! If you flip its bit 0x02, the quotation mark, 0x22, comes right after the control characters, so one comparison
-//! finds both. SSE2 only compares bytes as signed numbers, but it does have the minimum of unsigned ones. A byte is at
-//! most 0x20 if its minimum with 0x20 is the byte itself.
+//! finds both. SSE2 only compares bytes as signed numbers. The kernels for 16 bytes flip the bit 0x80 as well, which
+//! turns the order of unsigned bytes into that of signed ones. The test of 64 bytes at once needs the smallest of four
+//! bytes, and SSE2 has the minimum of unsigned bytes only: a byte is at most 0x20 if its minimum with 0x20 is the byte
+//! itself.
 
 use crate::scan::{stops::Stops, structure::Marks};
 use core::{
@@ -12,6 +14,7 @@ use core::{
         _mm_adds_epu8,
         _mm_and_si128,
         _mm_cmpeq_epi8,
+        _mm_cmpgt_epi8,
         _mm_cvtsi128_si64,
         _mm_loadu_si128,
         _mm_madd_epi16,
@@ -206,7 +209,11 @@ fn marks(block: &[u8; 16]) -> u32 {
 #[target_feature(enable = "sse2")]
 fn flags(block: &[u8; 16]) -> __m128i {
     let bytes = load(block);
-    let quote_or_control = at_most_the_quote(turned(bytes));
+    // The bit 0x02 puts the quotation mark right after the control characters. The bit 0x80 turns the order of
+    // unsigned bytes into that of signed ones, which is the only one that SSE2 compares. So a byte is a quotation mark
+    // or a control character exactly when the byte with both bits flipped is less than 0xa1 as a signed number.
+    let flipped = _mm_xor_si128(bytes, _mm_set1_epi8(0x82_u8.cast_signed()));
+    let quote_or_control = _mm_cmpgt_epi8(_mm_set1_epi8(0xa1_u8.cast_signed()), flipped);
     let solidus = _mm_cmpeq_epi8(bytes, _mm_set1_epi8(b'\\'.cast_signed()));
     _mm_or_si128(quote_or_control, solidus)
 }
