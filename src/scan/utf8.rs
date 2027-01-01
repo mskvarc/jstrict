@@ -271,6 +271,36 @@ mod tests {
         }
     }
 
+    /// The rest of the text starts right behind the blocks of the run, however many blocks follow them.
+    #[test]
+    fn what_follows_a_long_run_is_copied_at_every_length() {
+        // Miri has the time for two lengths, and its AVX2 build can't have a long run at all, for the reason above.
+        let lengths = if cfg!(all(miri, target_feature = "avx2")) {
+            0..0
+        } else if cfg!(miri) {
+            LONG_RUN + 128..LONG_RUN + 132
+        } else {
+            LONG_RUN..LONG_RUN + 320
+        };
+        for length in lengths.step_by(2) {
+            let text = "\u{e9}".repeat(length / 2).into_bytes();
+            for start in [0, 1, 63] {
+                at_every_level(Copies { from: &text, start });
+            }
+        }
+    }
+
+    /// Such a byte has the highest bit and no other one, so a block of them is the mask for that bit itself.
+    #[test]
+    fn a_text_of_bytes_that_continue_nothing_is_not_utf8() {
+        for length in [8, 16, 63, 64, 65, 128, 200] {
+            at_every_level(Copies {
+                from: &vec![0x80; length],
+                start: length % 64,
+            });
+        }
+    }
+
     /// The second run starts where the first one has left the count of the copied bytes.
     #[test]
     fn a_second_run_is_checked_wherever_the_copy_starts() {
