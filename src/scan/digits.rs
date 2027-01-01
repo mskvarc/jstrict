@@ -39,7 +39,11 @@ pub(crate) fn first_digits(word: u64, count: usize) -> u64 {
 /// check.
 #[inline(always)]
 pub(crate) fn digits(bytes: [u8; 8]) -> usize {
-    first(others(u64::from_le_bytes(bytes) ^ ZEROS))
+    // A byte below `0` borrows in the difference. A byte above `9` reaches its highest bit in the sum, or it's 0xba or
+    // more, wraps there, and has that bit in the difference. The digits before the first such byte neither borrow nor
+    // carry, so its mark is right. The marks above it can be wrong, and nobody asks for them.
+    let word = u64::from_le_bytes(bytes);
+    first((word.wrapping_add(LOW * 0x46) | word.wrapping_sub(ZEROS)) & HIGH)
 }
 
 /// Returns the highest bit of each byte that isn't the value of a digit.

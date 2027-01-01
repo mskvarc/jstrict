@@ -262,6 +262,9 @@ fn a_block_starts_with_as_many_digits_as_come_before_the_first_other_byte() {
                 });
                 assert_eq!(digits_in_block(&block), at, "{block:x?}");
                 assert_eq!(digits_in_two_words(&block), at, "{block:x?}");
+                let (first, last) = (*block.first_chunk::<8>().unwrap(), *block.last_chunk::<8>().unwrap());
+                assert_eq!(digits(first), at.min(8), "{first:x?}");
+                assert_eq!(digits(last), last.iter().position(|byte| !byte.is_ascii_digit()).unwrap_or(8), "{last:x?}");
             }
         }
     }
