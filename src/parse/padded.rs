@@ -3,13 +3,12 @@
 use crate::{
     memory::{self, NoMemory},
     scan::{
-        ascii::CopyAscii,
         level::{Level, Task},
+        utf8::CopyUtf8,
     },
 };
 use alloc::string::String;
 use core::{mem::MaybeUninit, ptr};
-use simdutf8::basic;
 
 /// The number of zero bytes after a text, which is the length of the longest read of the parser.
 pub(super) const PADDING: usize = 64;
@@ -37,6 +36,8 @@ impl Padded {
     }
 
     /// Copies `bytes` if they are UTF-8, and returns `None` if they aren't. Fails if the allocation does.
+    ///
+    /// Nothing checks bytes that `utf8` calls known, so only the bytes of a `str` may come with [`Utf8::Known`].
     #[expect(unsafe_code, reason = "the standard library has no function that checks a text while it copies it")]
     #[expect(clippy::inline_always, reason = "it is part of a function that is compiled for a level")]
     #[inline(always)]
@@ -48,7 +49,8 @@ impl Padded {
         }
         // SAFETY: `copy_with_zeros` has written the text and the zero bytes.
         unsafe { buffer.set_len(length + PADDING) };
-        // SAFETY: `copy_with_zeros` has found the text to be UTF-8, and zero bytes are too.
+        // SAFETY: `copy_with_zeros` has found the text to be UTF-8, or the caller says with `Utf8::Known` that it's the
+        // text of a `str`. Zero bytes are UTF-8 too.
         let buffer = unsafe { String::from_utf8_unchecked(buffer) };
         Ok(Some(Padded { buffer, length }))
     }
@@ -102,19 +104,25 @@ pub(super) enum Utf8 {
 
 /// Copies `bytes` into the start of `room`, and [`PADDING`] zero bytes after them. Returns all of these if the bytes are
 /// UTF-8. Returns `None` if they aren't, or if there's too little room.
+///
+/// Bytes that come with [`Utf8::Known`] are copied without a look, so the caller answers for them.
 #[expect(unsafe_code, reason = "the standard library has no safe function that takes the word of another write")]
 #[expect(clippy::inline_always, reason = "it is part of a function that is compiled for a level")]
 #[inline(always)]
 fn copy_with_zeros<'r, L: Level>(bytes: &[u8], room: &'r mut [MaybeUninit<u8>], utf8: Utf8, level: L) -> Option<&'r [u8]> {
     let (copy, behind) = room.split_at_mut_checked(bytes.len())?;
     *behind.first_chunk_mut::<PADDING>()? = [MaybeUninit::new(0); PADDING];
-    let ascii = CopyAscii { from: bytes, to: copy }.at(level);
-    if let Some(rest @ [_, ..]) = bytes.get(ascii..) {
-        if utf8 == Utf8::Unknown && basic::from_utf8(rest).is_err() {
-            return None;
+    match utf8 {
+        // Nothing has to be found out about these bytes, so they are copied without a look at them.
+        Utf8::Known => {
+            for (byte, room) in bytes.iter().zip(copy) {
+                room.write(*byte);
+            }
         }
-        for (byte, room) in rest.iter().zip(copy.get_mut(ascii..)?) {
-            room.write(*byte);
+        Utf8::Unknown => {
+            if !(CopyUtf8 { from: bytes, to: copy }).at(level) {
+                return None;
+            }
         }
     }
     let written = ptr::from_ref(room.get(..bytes.len() + PADDING)?);
@@ -137,6 +145,8 @@ impl StackRoom {
     }
 
     /// Copies `bytes` if they are UTF-8. Returns `None` if they aren't, or if there are too many.
+    ///
+    /// Nothing checks bytes that `utf8` calls known, so only the bytes of a `str` may come with [`Utf8::Known`].
     #[expect(clippy::inline_always, reason = "it is part of a function that is compiled for a level")]
     #[inline(always)]
     pub(super) fn copy_checked<L: Level>(&mut self, bytes: &[u8], utf8: Utf8, level: L) -> Option<PaddedText<'_>> {

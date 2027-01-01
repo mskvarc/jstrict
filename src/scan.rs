@@ -20,7 +20,7 @@
 //! The parser steps over the bytes before an answer without a check, so its memory safety rests on the answers of
 //! [`StringScan`](strings::StringScan), [`stop`], [`digits`] and [`digits_in_block`]: no byte that they pass over is a zero
 //! byte. `tests` checks each of them for every byte at every position, and every kernel that the CPU has along with the
-//! portable one.
+//! portable one. It rests on [`CopyUtf8`](utf8::CopyUtf8) too, whose answer makes a `str` of the copy.
 //!
 //! The writer doesn't rely on any of them for that. Whatever [`stops_in_block`] and [`stops_in_blocks`] answer, what it
 //! writes is UTF-8, as `write::escaped_copy` explains. But with a wrong answer the text it writes wouldn't be JSON.
@@ -39,7 +39,6 @@ macro_rules! cfg_if {
     };
 }
 
-pub(crate) mod ascii;
 pub(crate) mod children;
 pub(crate) mod digits;
 pub(crate) mod level;
@@ -49,6 +48,7 @@ pub(crate) mod strings;
 mod structure;
 #[cfg(test)]
 mod tests;
+pub(crate) mod utf8;
 mod word;
 
 pub(crate) use crate::scan::{digits::digits, skip::end_of_string, word::stop};
