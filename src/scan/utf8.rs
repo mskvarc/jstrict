@@ -293,7 +293,10 @@ mod tests {
     /// Such a byte has the highest bit and no other one, so a block of them is the mask for that bit itself.
     #[test]
     fn a_text_of_bytes_that_continue_nothing_is_not_utf8() {
-        for length in [8, 16, 63, 64, 65, 128, 200] {
+        // In its AVX2 code, `simdutf8` makes a pointer for a prefetch past the end of a run of two blocks that ends where
+        // the text does, and Miri stops there, so that build gets the shorter texts alone.
+        let two_blocks: &[usize] = if cfg!(all(miri, target_feature = "avx2")) { &[] } else { &[128, 200] };
+        for &length in [8, 16, 63, 64, 65].iter().chain(two_blocks) {
             at_every_level(Copies {
                 from: &vec![0x80; length],
                 start: length % 64,
