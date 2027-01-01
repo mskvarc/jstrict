@@ -36,8 +36,10 @@ use serde_core::de::DeserializeSeed;
 /// # Ok::<(), jstrict::Error>(())
 /// ```
 ///
-/// It's as fast as [`from_str`](crate::from_str), because it doesn't build a [`Document`] either. The value can't borrow from the text.
-/// For one that does, or for a seed that you can't clone, parse a [`Document`] and pass a [`Deserializer`] to the seed.
+/// It's as fast as [`from_str`](crate::from_str), because it doesn't build a [`Document`] either. Every call clones
+/// the seed once, even if nothing is wrong with the text. So let the seed borrow what it knows, as `Room` does. The
+/// value can't borrow from the text. For one that does, or for a seed that you can't clone, parse a [`Document`] and
+/// pass a [`Deserializer`] to the seed.
 ///
 /// # Errors
 ///
