@@ -1,5 +1,87 @@
 # Changelog
 
+## [1.2.0](https://github.com/mskvarc/jstrict/compare/v1.1.0...v1.2.0) - 2027-01-01
+
+### Highlights
+
+`jstrict` 1.2 is faster again. It also has what a program needs that keeps numbers as text, writes a deserializer of its own or stores JSON that it checked before. Nothing from 1.1 is gone and no signature changed. "Good to know" lists where you might notice a difference anyway.
+
+**Faster**
+
+- `jstrict` checks UTF-8 while it copies a text for the parser, and only the stretches that aren't ASCII. In 1.1, everything after the first byte that isn't ASCII went through a second pass.
+- `from_str` takes a `&str` as the UTF-8 that it is and doesn't check it again.
+- On x86-64, the parser counts 16 digits of a number at once, so nearly every number takes one step. A list of integers with 1 to 9 digits takes 0.7 to 0.8 times as long as with 1.1. The end of a string takes one comparison less.
+- On AArch64 and in portable code, the test of 8 bytes for digits is shorter. On an M3 Max, lists of numbers take about 0.9 times as long.
+- Building a `Value` takes fewer steps for each value, and a long string is copied into it without a function call.
+- On the two machines of the benchmarks page, reading one of the two documents of its tables into a `Value` takes 8 to 10% less time than with 1.1. A check takes 4 to 9% less, and reading into a `Document` 1 to 8% less.
+
+**Numbers as text**
+
+- `Number::parse` checks the text of a number and borrows it. It allocates nothing, whatever the length of the number.
+- `Number::parts` gives you the minus, the integer, the fraction and the exponent as they're written. With them you can fill a decimal type or limit the digits without a number grammar of your own.
+
+**serde**
+
+- `from_str_seed` and `from_slice_seed` read a text with a `DeserializeSeed`, for a type that needs to know something that isn't in the text. Like `from_str`, they build no document in between.
+- `Error::or_at` adds a location to an error that has none, such as the error of a number that was written as a string. A deserializer of your own over a `ValueRef` can now have `jstrict::Error` as its error, with a location for each field.
+- `Deserializer::is_json_newtype` tells such a deserializer which newtype structs to pass on as they are. Then a `Value`, a `NumberBuf` or a `RawValue` inside your type still gets its JSON unchanged.
+
+**Raw values**
+
+- `RawValue::from_str_unchecked` and `RawValue::from_string_unchecked` make a raw value of a text that was checked before, such as one from a database, and don't read it again. They're `unsafe`, because everything that takes a raw value relies on its text. A build with debug assertions checks the text and panics if it isn't one JSON value.
+- `RawView` is no longer `#[non_exhaustive]`. JSON has six kinds of values, so a `match` on all six needs no `_`.
+
+### Good to know
+
+- A `match` on a `RawView` that names all six variants and still has the `_` arm that 1.1 asked for now gets the warning `unreachable_patterns`. Remove the arm. A build that turns warnings into errors stops until you do.
+- A seed for `from_str_seed` or `from_slice_seed` has to be `Clone`, and every call clones it once. If the text has a fault or doesn't fit the type, the seed reads it a second time to find the location of the error. A seed that counts or records something then does it twice. For a seed that you can't clone, parse a `Document` and pass a `Deserializer` to the seed.
+- The location that `or_at` adds is in `location` and in the message of the `Error`. The error inside, which `invalid_number`, `shape_error` and their like return, stays as it was. An error with an added location isn't equal to the same error without one.
+- A few things got slower. Reading a text of nothing but `true`, `false` and `null` into a `Value` takes about 12% longer. On x86-64, checking a list of integers with four digits takes 2 to 4% longer.
+
+### Changes
+
+#### 🚀 Features
+
+- **number:** borrow a number from its text
+- make RawView exhaustive
+- **serde:** read a text with a seed
+- **serde:** add Deserializer::is_json_newtype
+- give an error a location from outside
+- **number:** take a number apart as written
+- make a raw value without a check
+
+#### ⚡ Performance
+
+- **value:** copy a long text without a call
+- **parse:** keep the builder in registers
+- **serde:** read a str without a UTF-8 check
+- **parse:** check UTF-8 in runs, inside the copy
+- **scan:** test a word for digits in three steps
+- **scan:** end a string by one signed compare
+- **scan:** count digits 16 at a time on x86
+
+#### 📚 Documentation
+
+- **serde:** say that a seed is cloned each call
+- update the tables and the SIMD page
+
+#### 📦 Dependencies
+
+- update the lockfiles
+
+#### 👷 CI
+
+- update taiki-e/install-action to 2.91.15
+
+#### 🧪 Tests
+
+- **scan:** close two gaps of the UTF-8 copy
+- **scan:** reach the long-run rule under Miri
+
+#### 🧹 Chores
+
+- set the version to 1.2.0
+
 ## [1.1.0](https://github.com/mskvarc/jstrict/compare/v1.0.0...v1.1.0) - 2026-12-29
 
 ### Highlights
