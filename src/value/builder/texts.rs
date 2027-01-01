@@ -28,7 +28,11 @@ impl ValueBuilder<'_> {
 
     /// Copies a text that isn't short into the block.
     #[expect(unsafe_code, reason = "a long text lies in the block")]
-    #[inline(never)]
+    #[expect(
+        clippy::inline_always,
+        reason = "as a call it would get a reference to the builder, and every field of it would go through memory for each text"
+    )]
+    #[inline(always)]
     pub(super) fn long_text(&mut self, text: &str, read: usize) -> Result<InlineText, NoMemory> {
         let size = text.len().checked_next_multiple_of(ALIGN).ok_or(NoMemory)?;
         if !self.is_in_block {
