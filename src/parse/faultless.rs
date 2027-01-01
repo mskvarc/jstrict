@@ -32,6 +32,7 @@ use crate::{
     value::{Room, Value},
 };
 use alloc::vec::Vec;
+use core::mem::ManuallyDrop;
 
 /// Reads a text into a document.
 #[inline]
@@ -189,9 +190,13 @@ pub(super) struct Unbounded;
 
 impl Bounds for Unbounded {
     #[inline(always)]
-    fn parsed<B: Build, L: Level>(self, text: &PaddedText<'_>, mut build: B, level: L) -> Option<B> {
-        let end = parser::read(text, &mut build, level);
-        kept(build, end)
+    fn parsed<B: Build, L: Level>(self, text: &PaddedText<'_>, build: B, level: L) -> Option<B> {
+        // A panic inside the core would drop the build where it lies, and the destructor would get a reference to it. The
+        // compiler then keeps every field of the build in memory for the whole loop. So nothing drops it there, and a
+        // panic inside the core leaks what has been built.
+        let mut build = ManuallyDrop::new(build);
+        let end = parser::read(text, &mut *build, level);
+        kept(ManuallyDrop::into_inner(build), end)
     }
 }
 
@@ -215,9 +220,10 @@ impl<C> Within<C> {
 impl<C: CountValues> Bounds for Within<C> {
     #[inline(always)]
     fn parsed<B: Build, L: Level>(self, text: &PaddedText<'_>, build: B, level: L) -> Option<B> {
-        let mut limited = Limited::new(build, self.levels, self.values);
-        let end = parser::read(text, &mut limited, level);
-        kept(limited.into_parts().0, end)
+        // A panic must not reach the destructor of the build here either, as for [`Unbounded`].
+        let mut limited = ManuallyDrop::new(Limited::new(build, self.levels, self.values));
+        let end = parser::read(text, &mut *limited, level);
+        kept(ManuallyDrop::into_inner(limited).into_parts().0, end)
     }
 }
 
