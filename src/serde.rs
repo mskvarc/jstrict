@@ -99,7 +99,7 @@ use std::io;
 ///
 /// If your type needs to know something that isn't in the text, read it with [`from_str_seed`].
 pub fn from_str<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
-    from_slice(text.as_bytes())
+    from_str_seed(text, PhantomData)
 }
 
 /// Reads a type from the bytes of a JSON text, as [`from_str`] does.

@@ -25,7 +25,7 @@ mod variant;
 use crate::{
     error::Error,
     number::{Number, measured::ShortInteger},
-    parse::{Literal, TextCursor, read_text},
+    parse::{self, Literal, TextCursor, read_text},
     serde::{depth::Depth, deserializer::number, json_text, plain_number::Decimals, recognition::OwnQuestions},
 };
 use alloc::string::String;
@@ -37,15 +37,23 @@ use serde_core::{
 
 /// Reads a text with `seed`, or returns `None` if anything was wrong with the text or the type.
 pub(super) fn read<T, S: for<'a> DeserializeSeed<'a, Value = T>>(text: &[u8], seed: S) -> Option<T> {
-    read_text(text, |cursor| {
-        let mut reading = Reading {
-            cursor,
-            decoded: String::new(),
-            is_spoiled: false,
-        };
-        let value = reading.part(seed, Depth::of_a_type()).ok()?;
-        (!reading.is_spoiled && reading.cursor.is_at_end()).then_some(value)
-    })
+    read_text(text, |cursor| whole(cursor, seed))
+}
+
+/// Like [`read`], for a text that is a `str`, whose UTF-8 nobody has to check again.
+pub(super) fn read_str<T, S: for<'a> DeserializeSeed<'a, Value = T>>(text: &str, seed: S) -> Option<T> {
+    parse::read_str(text, |cursor| whole(cursor, seed))
+}
+
+/// Reads the value at `cursor` with `seed`. Returns `None` if anything was wrong, or if the text has more than that value.
+fn whole<T, S: for<'a> DeserializeSeed<'a, Value = T>>(cursor: TextCursor<'_>, seed: S) -> Option<T> {
+    let mut reading = Reading {
+        cursor,
+        decoded: String::new(),
+        is_spoiled: false,
+    };
+    let value = reading.part(seed, Depth::of_a_type()).ok()?;
+    (!reading.is_spoiled && reading.cursor.is_at_end()).then_some(value)
 }
 
 /// The text that a type is read from.
@@ -391,6 +399,17 @@ mod tests {
         assert!(read::<IgnoredAny>(br#"[{"a": [1, "b"]}]"#).is_some());
         for text in ["[1", "[1] 2", "[1,]", "[256]", "[\"a\"]", "\u{feff}[1]"] {
             assert_eq!(read::<Vec<u8>>(text.as_bytes()), None, "{text}");
+        }
+    }
+
+    /// A `str` takes a way of its own past the check of its UTF-8, short or long, in ASCII or not.
+    #[test]
+    fn a_str_is_read_like_its_bytes() {
+        let long = alloc::format!("[\"{}\", \"\u{e9}\u{20ac}\u{1f600}\"]", "a\u{e9}".repeat(3000));
+        for text in ["[\"a\", \"\u{e9}\u{20ac}\u{1f600}\"]", long.as_str(), "[\"a\"", "[1]"] {
+            let expected: Option<Vec<String>> = read(text.as_bytes());
+            assert_eq!(from_text::read_str(text, PhantomData), expected, "{text}");
+            assert_eq!(expected.is_some(), text.ends_with("\"]"), "{text}");
         }
     }
 }

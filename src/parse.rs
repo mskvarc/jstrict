@@ -41,7 +41,7 @@ pub use crate::parse::{
 
 #[cfg(feature = "serde")]
 pub(crate) use crate::parse::{
-    cursor::{Next, TextCursor, read_text},
+    cursor::{Next, TextCursor, read_str, read_text},
     token::Literal,
 };
 

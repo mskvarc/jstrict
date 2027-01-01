@@ -35,13 +35,25 @@ mod number;
 /// or if there's no memory for them.
 #[inline]
 pub(crate) fn read_text<T>(bytes: &[u8], read: impl FnOnce(TextCursor<'_>) -> Option<T>) -> Option<T> {
+    read_bytes(bytes, Utf8::Unknown, read)
+}
+
+/// Like [`read_text`], for a text that is a `str`, so that nothing looks at its UTF-8 a second time.
+#[inline]
+pub(crate) fn read_str<T>(text: &str, read: impl FnOnce(TextCursor<'_>) -> Option<T>) -> Option<T> {
+    read_bytes(text.as_bytes(), Utf8::Known, read)
+}
+
+/// Runs `read` with a cursor at the start of `bytes`, which are checked to be UTF-8 unless `utf8` says that they are.
+#[inline]
+fn read_bytes<T>(bytes: &[u8], utf8: Utf8, read: impl FnOnce(TextCursor<'_>) -> Option<T>) -> Option<T> {
     // There's only one call of `read`, whatever the text is copied to, because it can be a lot of code.
     let (mut room, long);
     let text = if bytes.len() <= StackRoom::LONGEST {
         room = StackRoom::new();
-        room.copy_checked(bytes, Utf8::Unknown, baseline())?
+        room.copy_checked(bytes, utf8, baseline())?
     } else if bytes.len() <= Limits::NONE.longest as usize {
-        long = Padded::copy_checked(bytes, Utf8::Unknown, baseline()).ok()??;
+        long = Padded::copy_checked(bytes, utf8, baseline()).ok()??;
         long.lend()
     } else {
         return None;
@@ -49,7 +61,7 @@ pub(crate) fn read_text<T>(bytes: &[u8], read: impl FnOnce(TextCursor<'_>) -> Op
     read(TextCursor::new(&Reading::new(text)))
 }
 
-/// A text, and a place in it. Only [`read_text`] creates one, and it has found the text to be UTF-8.
+/// A text, and a place in it. Only [`read_text`] and [`read_str`] create one, so the text is UTF-8.
 #[derive(Clone, Copy)]
 pub(crate) struct TextCursor<'a> {
     /// The tokens of the text.

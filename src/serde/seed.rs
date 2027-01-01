@@ -48,7 +48,10 @@ pub fn from_str_seed<T, S>(text: &str, seed: S) -> Result<T, Error>
 where
     S: for<'de> DeserializeSeed<'de, Value = T> + Clone,
 {
-    from_slice_seed(text.as_bytes(), seed)
+    match from_text::read_str(text, seed.clone()) {
+        Some(value) => Ok(value),
+        None => Deserializer::new(&Document::parse(text)?).feed(seed),
+    }
 }
 
 /// Reads the bytes of a JSON text with a seed of serde, as [`from_str_seed`] does.
