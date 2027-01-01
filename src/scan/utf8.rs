@@ -6,7 +6,8 @@
 //! The copy goes in blocks of 64 bytes. A block with a byte that isn't ASCII starts a run, which ends where the next block
 //! without one starts. A character of several bytes has no ASCII byte (RFC 3629 section 3), so none reaches out of its
 //! run, and the text is UTF-8 exactly when each run is. Only the runs go through the check of `simdutf8`, and in a text
-//! with a few characters of other scripts they are a small part of it.
+//! with a few characters of other scripts they are a small part of it. A run of [`LONG_RUN`] bytes ends that, and
+//! everything from its start to the end of the text is checked in one piece.
 
 use crate::scan::{
     level::{Level, Task},
@@ -15,8 +16,8 @@ use crate::scan::{
 use core::mem::MaybeUninit;
 use simdutf8::basic;
 
-/// The length of a run from which on the rest of the text is copied and checked in one piece. Such a text is not ASCII
-/// in most places, so a look at each of its blocks is wasted.
+/// How many bytes a run goes on behind its first block before the rest of the text is copied and checked in one piece,
+/// if more blocks follow. Such a text is not ASCII in most places, so a look at each of its blocks is wasted.
 const LONG_RUN: usize = 4096;
 
 /// Copies `from` into the start of `to`, and says whether `from` is UTF-8.
@@ -241,7 +242,17 @@ mod tests {
 
     #[test]
     fn a_long_run_and_what_comes_after_it_are_checked_too() {
-        for run in [LONG_RUN - 128, LONG_RUN, LONG_RUN + 64, 3 * LONG_RUN] {
+        // Miri only has the time for one, which is long enough for the rest to be copied in one piece. In its AVX2 code,
+        // `simdutf8` makes a pointer past the end of a text of this length for a prefetch, and Miri stops there, so
+        // that build gets a run that is checked before it is long.
+        let runs: &[usize] = if cfg!(all(miri, target_feature = "avx2")) {
+            &[LONG_RUN - 128]
+        } else if cfg!(miri) {
+            &[LONG_RUN + 64]
+        } else {
+            &[LONG_RUN - 128, LONG_RUN, LONG_RUN + 64, 3 * LONG_RUN]
+        };
+        for &run in runs {
             let mut text = "\u{e9}".repeat(run / 2).into_bytes();
             text.extend_from_slice(&[b'a'; 300]);
             text.extend_from_slice("\u{20ac}".as_bytes());
@@ -256,9 +267,6 @@ mod tests {
                         start: position % 64,
                     });
                 }
-            }
-            if cfg!(miri) {
-                break;
             }
         }
     }
