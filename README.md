@@ -454,10 +454,10 @@ I measured these times on an Intel Core i9-9980HK at 2.4&nbsp;GHz. Lower is bett
 
 | Read and use every value | Tweets | A sensor |
 |---|--:|--:|
-| **`jstrict`** | **642&nbsp;µs** | **2,887&nbsp;ns** |
-| `simd-json` 0.19.0 | 922&nbsp;µs | 3,929&nbsp;ns |
-| `sonic-rs` 0.5.12 | 1,864&nbsp;µs | 4,331&nbsp;ns |
-| `serde_json` 1.0.157 | 4,432&nbsp;µs | 11,640&nbsp;ns |
+| **`jstrict`** | **633&nbsp;µs** | **2,841&nbsp;ns** |
+| `simd-json` 0.19.0 | 918&nbsp;µs | 3,893&nbsp;ns |
+| `sonic-rs` 0.5.12 | 1,855&nbsp;µs | 4,429&nbsp;ns |
+| `serde_json` 1.0.157 | 4,430&nbsp;µs | 11,520&nbsp;ns |
 
 <!-- /table -->
 
@@ -465,10 +465,10 @@ I measured these times on an Intel Core i9-9980HK at 2.4&nbsp;GHz. Lower is bett
 
 | Read into a struct | Tweets | A sensor |
 |---|--:|--:|
-| **`jstrict`** | **958&nbsp;µs** | **3,711&nbsp;ns** |
-| `simd-json` 0.19.0 | 1,177&nbsp;µs | 5,084&nbsp;ns |
-| `sonic-rs` 0.5.12 | 1,774&nbsp;µs | 4,626&nbsp;ns |
-| `serde_json` 1.0.157 | 2,306&nbsp;µs | 6,720&nbsp;ns |
+| **`jstrict`** | **913&nbsp;µs** | **3,732&nbsp;ns** |
+| `simd-json` 0.19.0 | 1,179&nbsp;µs | 5,018&nbsp;ns |
+| `sonic-rs` 0.5.12 | 1,751&nbsp;µs | 4,590&nbsp;ns |
+| `serde_json` 1.0.157 | 2,309&nbsp;µs | 6,527&nbsp;ns |
 
 <!-- /table -->
 
@@ -476,10 +476,10 @@ I measured these times on an Intel Core i9-9980HK at 2.4&nbsp;GHz. Lower is bett
 
 | Write a value | Tweets | A sensor |
 |---|--:|--:|
-| **`jstrict`** | **272&nbsp;µs** | **1,238&nbsp;ns** |
-| `sonic-rs` 0.5.12 | 569&nbsp;µs | 3,529&nbsp;ns |
-| `serde_json` 1.0.157 | 894&nbsp;µs | 3,645&nbsp;ns |
-| `simd-json` 0.19.0 | 949&nbsp;µs | 4,493&nbsp;ns |
+| **`jstrict`** | **267&nbsp;µs** | **1,195&nbsp;ns** |
+| `sonic-rs` 0.5.12 | 592&nbsp;µs | 3,615&nbsp;ns |
+| `serde_json` 1.0.157 | 812&nbsp;µs | 3,616&nbsp;ns |
+| `simd-json` 0.19.0 | 962&nbsp;µs | 4,512&nbsp;ns |
 
 <!-- /table -->
 
@@ -487,10 +487,10 @@ I measured these times on an Intel Core i9-9980HK at 2.4&nbsp;GHz. Lower is bett
 
 | Compare two values | Tweets | A sensor |
 |---|--:|--:|
-| **`jstrict`** | **143&nbsp;µs** | **1,035&nbsp;ns** |
-| `serde_json` 1.0.157 | 464&nbsp;µs | 2,188&nbsp;ns |
-| `simd-json` 0.19.0 | 609&nbsp;µs | 1,705&nbsp;ns |
-| `sonic-rs` 0.5.12 | 3,172&nbsp;µs | 6,025&nbsp;ns |
+| **`jstrict`** | **144&nbsp;µs** | **1,093&nbsp;ns** |
+| `serde_json` 1.0.157 | 466&nbsp;µs | 2,161&nbsp;ns |
+| `simd-json` 0.19.0 | 613&nbsp;µs | 1,703&nbsp;ns |
+| `sonic-rs` 0.5.12 | 3,134&nbsp;µs | 6,381&nbsp;ns |
 
 <!-- /table -->
 
@@ -498,7 +498,7 @@ I measured these times on an Intel Core i9-9980HK at 2.4&nbsp;GHz. Lower is bett
 
 On an Apple M3 Max, `jstrict` also has the lowest time in each of these columns. Other crates can be faster with texts of a few bytes, with strings that have escapes and with lists of decimals. They also read some texts faster into a tree that you can change.
 
-Some libraries for C and C++ are faster than `jstrict` in places. On the i9, the faster of [simdjson](https://github.com/simdjson/simdjson) 5.6.0 and [yyjson](https://github.com/ibireme/yyjson) 0.13.0 takes 10% to 20% less time to read these two inputs and use every value. To read them into your own types, the faster of simdjson and [glaze](https://github.com/stephenberry/glaze) 9.1.0 takes about a quarter less.
+Some libraries for C and C++ are faster than `jstrict` in places. On the i9, the faster of [simdjson](https://github.com/simdjson/simdjson) 5.6.0 and [yyjson](https://github.com/ibireme/yyjson) 0.13.0 takes 7% to 19% less time to read these two inputs and use every value. To read them into your own types, the faster of simdjson and [glaze](https://github.com/stephenberry/glaze) 9.1.0 takes about a quarter less.
 
 All of these crates are quick, and even the slowest one here reads a thousand sensor documents in about 12&nbsp;ms. The difference matters if you process a lot of JSON.
 
@@ -511,7 +511,7 @@ Most strings in JSON are short. In `twitter.json`, two thirds of all keys and st
 - `jstrict` tests 8 or 16 bytes of a string at once, and 64 at a time in a long one. For most strings, one or two such steps find the end and show that there is no escape.
 - In an indented text, the next line usually starts in the same column as the last one. `jstrict` looks there first for whatever comes next, and checks afterwards that only whitespace came before it.
 - `jstrict` puts everything in a parsed `Value` into a few large pieces of memory. That takes few allocations, and dropping it doesn't visit the values in it.
-- On x86-64, `jstrict` checks once whether the CPU has AVX2, and then uses it to read a text into a `Document` or a `Value`. With short strings that gains little, as the [times for older CPUs](docs/benchmarks.md#older-x86-cpus) show. On targets other than x86-64 and AArch64, it works with 8 bytes at a time.
+- On x86-64, `jstrict` checks once whether the CPU has AVX2, and then uses it to read a text into a `Document` or a `Value`. With short strings that gains 11% at most, as the [times for older CPUs](docs/benchmarks.md#older-x86-cpus) show. On targets other than x86-64 and AArch64, it works with 8 bytes at a time.
 
 The [design of the SIMD code](docs/simd.md) describes this in more detail, and also what didn't work.
 

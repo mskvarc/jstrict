@@ -40,36 +40,36 @@ Below each table you can open the same one for an Apple M3 Max. Compare the libr
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| **`jstrict`** | **433** | **1,342** |
-| simdjson (C++) | **437** | 1,883 |
-| yyjson (C) | 518 | 1,634 |
-| `simd-json` | 804 | 3,246 |
-| sonic-cpp (C++) | 814 | 3,786 |
-| `jiter` | 1,447 | 5,533 |
-| `sonic-rs` | 1,544 | 2,552 |
-| Boost.JSON (C++) | 1,792 | 5,637 |
-| RapidJSON (C++) | 2,179 | 6,534 |
-| `serde_json_borrow` | 2,592 | 7,516 |
-| glaze (C++) | 2,850 | 8,623 |
-| `serde_json` | 4,262 | 10,820 |
+| **`jstrict`** | **419** | **1,323** |
+| simdjson (C++) | **440** | 1,888 |
+| yyjson (C) | 543 | 1,559 |
+| `simd-json` | 802 | 3,255 |
+| sonic-cpp (C++) | 815 | 3,799 |
+| `jiter` | 1,474 | 5,388 |
+| `sonic-rs` | 1,534 | 2,627 |
+| Boost.JSON (C++) | 1,805 | 5,739 |
+| RapidJSON (C++) | 2,148 | 6,555 |
+| `serde_json_borrow` | 2,586 | 7,128 |
+| glaze (C++) | 2,967 | 8,779 |
+| `serde_json` | 4,267 | 10,720 |
 
 <details>
 <summary>On the Apple M3 Max</summary>
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| **`jstrict`** | **148** | **483** |
-| simdjson (C++) | **154** | 718 |
-| yyjson (C) | 162 | 567 |
-| `simd-json` | 240 | 988 |
-| `sonic-rs` | 281 | 795 |
-| sonic-cpp (C++) | 301 | 1,251 |
-| `jiter` | 448 | 1,954 |
-| RapidJSON (C++) | 534 | 2,176 |
-| `serde_json_borrow` | 621 | 2,241 |
-| Boost.JSON (C++) | 748 | 2,238 |
-| glaze (C++) | 795 | 3,095 |
-| `serde_json` | 1,449 | 4,104 |
+| **`jstrict`** | **137** | **454** |
+| simdjson (C++) | 148 | 700 |
+| yyjson (C) | 157 | 601 |
+| `simd-json` | 229 | 958 |
+| `sonic-rs` | 273 | 784 |
+| sonic-cpp (C++) | 288 | 1,238 |
+| `jiter` | 426 | 1,934 |
+| RapidJSON (C++) | 529 | 2,128 |
+| `serde_json_borrow` | 588 | 2,182 |
+| Boost.JSON (C++) | 720 | 2,163 |
+| glaze (C++) | 758 | 3,032 |
+| `serde_json` | 1,391 | 4,025 |
 
 </details>
 
@@ -83,36 +83,36 @@ This reads the text, converts every number and looks at every string and key.
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| simdjson (C++) | **574** | 2,655 |
-| **`jstrict`** | 642 | 2,887 |
-| yyjson (C) | 662 | **2,400** |
-| `simd-json` | 922 | 3,929 |
-| sonic-cpp (C++) | 926 | 4,306 |
-| `jiter` | 1,568 | 6,044 |
-| `sonic-rs` | 1,864 | 4,331 |
-| Boost.JSON (C++) | 1,909 | 6,163 |
-| RapidJSON (C++) | 2,305 | 7,173 |
-| `serde_json_borrow` | 2,689 | 7,982 |
-| glaze (C++) | 2,948 | 9,108 |
-| `serde_json` | 4,432 | 11,640 |
+| simdjson (C++) | **586** | 2,690 |
+| **`jstrict`** | 633 | 2,841 |
+| yyjson (C) | 693 | **2,298** |
+| `simd-json` | 918 | 3,893 |
+| sonic-cpp (C++) | 924 | 4,305 |
+| `jiter` | 1,587 | 5,925 |
+| `sonic-rs` | 1,855 | 4,429 |
+| Boost.JSON (C++) | 1,915 | 6,270 |
+| RapidJSON (C++) | 2,278 | 7,576 |
+| `serde_json_borrow` | 2,687 | 7,831 |
+| glaze (C++) | 3,069 | 9,272 |
+| `serde_json` | 4,430 | 11,520 |
 
 <details>
 <summary>On the Apple M3 Max</summary>
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| yyjson (C) | **206** | **820** |
-| **`jstrict`** | **207** | 934 |
-| simdjson (C++) | **210** | 954 |
-| `simd-json` | 283 | 1,235 |
-| sonic-cpp (C++) | 343 | 1,400 |
-| `sonic-rs` | 391 | 1,480 |
-| `jiter` | 509 | 2,201 |
-| RapidJSON (C++) | 578 | 2,340 |
-| `serde_json_borrow` | 661 | 2,403 |
-| Boost.JSON (C++) | 786 | 2,500 |
-| glaze (C++) | 830 | 3,311 |
-| `serde_json` | 1,495 | 4,431 |
+| **`jstrict`** | **199** | **872** |
+| simdjson (C++) | **202** | 918 |
+| yyjson (C) | **204** | **831** |
+| `simd-json` | 285 | 1,180 |
+| sonic-cpp (C++) | 338 | 1,358 |
+| `sonic-rs` | 378 | 1,417 |
+| `jiter` | 495 | 2,153 |
+| RapidJSON (C++) | 581 | 2,257 |
+| `serde_json_borrow` | 647 | 2,437 |
+| Boost.JSON (C++) | 776 | 2,366 |
+| glaze (C++) | 822 | 3,217 |
+| `serde_json` | 1,472 | 4,291 |
 
 </details>
 
@@ -126,30 +126,30 @@ This reads the text, converts every number and looks at every string and key.
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| **`jstrict`** | **592** | **2,462** |
-| yyjson (C) | 755 | 2,677 |
-| sonic-cpp (C++) | 814 | 3,786 |
-| `sonic-rs` | 1,544 | **2,552** |
-| `simd-json` | 1,596 | 6,032 |
-| Boost.JSON (C++) | 1,792 | 5,637 |
-| RapidJSON (C++) | 2,179 | 6,534 |
-| glaze (C++) | 2,850 | 8,623 |
-| `serde_json` | 4,262 | 10,820 |
+| **`jstrict`** | **531** | **2,260** |
+| yyjson (C) | 776 | 2,547 |
+| sonic-cpp (C++) | 815 | 3,799 |
+| `sonic-rs` | 1,534 | 2,627 |
+| `simd-json` | 1,591 | 6,027 |
+| Boost.JSON (C++) | 1,805 | 5,739 |
+| RapidJSON (C++) | 2,148 | 6,555 |
+| glaze (C++) | 2,967 | 8,779 |
+| `serde_json` | 4,267 | 10,720 |
 
 <details>
 <summary>On the Apple M3 Max</summary>
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| **`jstrict`** | **208** | **792** |
-| `sonic-rs` | 281 | **795** |
-| sonic-cpp (C++) | 301 | 1,251 |
-| yyjson (C) | 302 | 1,229 |
-| `simd-json` | 492 | 1,908 |
-| RapidJSON (C++) | 534 | 2,176 |
-| Boost.JSON (C++) | 748 | 2,238 |
-| glaze (C++) | 795 | 3,095 |
-| `serde_json` | 1,449 | 4,104 |
+| **`jstrict`** | **187** | **716** |
+| `sonic-rs` | 273 | 784 |
+| sonic-cpp (C++) | 288 | 1,238 |
+| yyjson (C) | 289 | 1,227 |
+| `simd-json` | 468 | 1,875 |
+| RapidJSON (C++) | 529 | 2,128 |
+| Boost.JSON (C++) | 720 | 2,163 |
+| glaze (C++) | 758 | 3,032 |
+| `serde_json` | 1,391 | 4,025 |
 
 </details>
 
@@ -165,24 +165,24 @@ simdjson On-Demand and glaze don't look at everything in the text. They accept a
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| simdjson On-Demand (C++) | **712** | **2,828** |
-| glaze (C++) | 958 | **2,750** |
-| **`jstrict`** | 958 | 3,711 |
-| `simd-json` | 1,177 | 5,084 |
-| `sonic-rs` | 1,774 | 4,626 |
-| `serde_json` | 2,306 | 6,720 |
+| simdjson On-Demand (C++) | **705** | **2,833** |
+| **`jstrict`** | 913 | 3,732 |
+| glaze (C++) | 1,118 | **2,772** |
+| `simd-json` | 1,179 | 5,018 |
+| `sonic-rs` | 1,751 | 4,590 |
+| `serde_json` | 2,309 | 6,527 |
 
 <details>
 <summary>On the Apple M3 Max</summary>
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| simdjson On-Demand (C++) | **256** | 1,098 |
-| glaze (C++) | **256** | **945** |
-| **`jstrict`** | 322 | 1,512 |
-| `sonic-rs` | 387 | 1,634 |
-| `simd-json` | 388 | 1,838 |
-| `serde_json` | 600 | 2,114 |
+| simdjson On-Demand (C++) | **247** | 1,040 |
+| glaze (C++) | **249** | **910** |
+| **`jstrict`** | 307 | 1,466 |
+| `simd-json` | 372 | 1,746 |
+| `sonic-rs` | 376 | 1,604 |
+| `serde_json` | 541 | 2,044 |
 
 </details>
 
@@ -196,26 +196,26 @@ simdjson On-Demand and glaze don't look at everything in the text. They accept a
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| **`jstrict`** | **373** | **1,024** |
-| simdjson (C++) | 432 | 1,626 |
-| `serde_json` | 768 | 2,307 |
-| Boost.JSON (C++) | 833 | 2,020 |
-| glaze (C++) | 1,131 | 2,555 |
-| `sonic-rs` | 1,149 | 1,958 |
-| RapidJSON (C++) | 1,886 | 5,013 |
+| **`jstrict`** | **346** | **948** |
+| simdjson (C++) | 434 | 1,666 |
+| `serde_json` | 788 | 2,418 |
+| Boost.JSON (C++) | 850 | 2,213 |
+| glaze (C++) | 1,101 | 2,546 |
+| `sonic-rs` | 1,166 | 1,985 |
+| RapidJSON (C++) | 1,863 | 4,969 |
 
 <details>
 <summary>On the Apple M3 Max</summary>
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| **`jstrict`** | **135** | **434** |
-| simdjson (C++) | 153 | 631 |
-| glaze (C++) | 279 | 937 |
-| `serde_json` | 312 | 1,244 |
-| `sonic-rs` | 315 | 1,135 |
-| Boost.JSON (C++) | 419 | 1,094 |
-| RapidJSON (C++) | 441 | 1,601 |
+| **`jstrict`** | **130** | **397** |
+| simdjson (C++) | 148 | 599 |
+| glaze (C++) | 283 | 1,006 |
+| `serde_json` | 302 | 1,197 |
+| `sonic-rs` | 308 | 1,095 |
+| Boost.JSON (C++) | 417 | 1,057 |
+| RapidJSON (C++) | 428 | 1,556 |
 
 </details>
 
@@ -229,36 +229,36 @@ This finds three or four fields in a text. Most libraries read the whole text fi
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| sonic-cpp (C++), lazy | **274** | 4,839 |
-| simdjson On-Demand (C++), lazy | 386 | **751** |
-| simdjson (C++) | 434 | 1,775 |
-| **`jstrict`** | 438 | 1,850 |
-| yyjson (C) | 523 | 1,775 |
-| sonic-cpp (C++) | 817 | 4,426 |
-| `sonic-rs` | 1,548 | 2,763 |
-| `simd-json` | 1,607 | 6,084 |
-| Boost.JSON (C++) | 1,799 | 5,760 |
-| RapidJSON (C++) | 2,185 | 7,569 |
-| `sonic-rs`, lazy | 2,866 | 1,076 |
-| `serde_json` | 4,297 | 11,000 |
+| sonic-cpp (C++), lazy | **274** | 4,836 |
+| simdjson On-Demand (C++), lazy | 378 | **748** |
+| **`jstrict`** | 424 | 1,769 |
+| simdjson (C++) | 436 | 1,808 |
+| yyjson (C) | 547 | 1,684 |
+| sonic-cpp (C++) | 818 | 4,435 |
+| `sonic-rs` | 1,540 | 2,841 |
+| `simd-json` | 1,603 | 6,048 |
+| Boost.JSON (C++) | 1,809 | 5,871 |
+| RapidJSON (C++) | 2,157 | 7,519 |
+| `sonic-rs`, lazy | 2,914 | 1,066 |
+| `serde_json` | 4,294 | 10,910 |
 
 <details>
 <summary>On the Apple M3 Max</summary>
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| sonic-cpp (C++), lazy | **107** | 1,202 |
-| simdjson On-Demand (C++), lazy | 145 | **335** |
-| **`jstrict`** | 149 | 682 |
-| simdjson (C++) | 157 | 669 |
-| yyjson (C) | 165 | 626 |
-| `sonic-rs` | 279 | 859 |
-| sonic-cpp (C++) | 294 | 1,293 |
-| `simd-json` | 491 | 1,952 |
-| RapidJSON (C++) | 520 | 2,227 |
-| Boost.JSON (C++) | 750 | 2,327 |
-| `sonic-rs`, lazy | 800 | 464 |
-| `serde_json` | 1,464 | 4,276 |
+| sonic-cpp (C++), lazy | **105** | 1,159 |
+| simdjson On-Demand (C++), lazy | 128 | **313** |
+| **`jstrict`** | 141 | 643 |
+| simdjson (C++) | 150 | 647 |
+| yyjson (C) | 159 | 608 |
+| `sonic-rs` | 273 | 844 |
+| sonic-cpp (C++) | 288 | 1,274 |
+| `simd-json` | 474 | 1,893 |
+| RapidJSON (C++) | 524 | 2,149 |
+| Boost.JSON (C++) | 720 | 2,223 |
+| `sonic-rs`, lazy | 780 | 453 |
+| `serde_json` | 1,410 | 4,107 |
 
 </details>
 
@@ -274,36 +274,36 @@ This finds three or four fields in a text. Most libraries read the whole text fi
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| **`jstrict`** | **272** | **1,238** |
-| yyjson (C) | 331 | 1,603 |
-| sonic-cpp (C++) | 372 | 2,831 |
-| simdjson (C++) | 401 | 2,185 |
-| `jiter` | 424 | 2,388 |
-| `sonic-rs` | 569 | 3,529 |
-| glaze (C++) | 641 | 2,957 |
-| Boost.JSON (C++) | 658 | 3,754 |
-| `serde_json_borrow` | 701 | 3,021 |
-| `serde_json` | 894 | 3,645 |
-| `simd-json` | 949 | 4,493 |
-| RapidJSON (C++) | 959 | 5,093 |
+| **`jstrict`** | **267** | **1,195** |
+| yyjson (C) | 365 | 1,678 |
+| sonic-cpp (C++) | 370 | 2,827 |
+| simdjson (C++) | 408 | 2,219 |
+| `jiter` | 419 | 2,470 |
+| `sonic-rs` | 592 | 3,615 |
+| glaze (C++) | 627 | 2,902 |
+| `serde_json_borrow` | 655 | 3,009 |
+| `serde_json` | 812 | 3,616 |
+| Boost.JSON (C++) | 892 | 4,636 |
+| `simd-json` | 962 | 4,512 |
+| RapidJSON (C++) | 1,106 | 5,699 |
 
 <details>
 <summary>On the Apple M3 Max</summary>
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| **`jstrict`** | **80** | **377** |
-| sonic-cpp (C++) | 95 | 800 |
-| yyjson (C) | 100 | 508 |
-| `jiter` | 109 | 638 |
-| simdjson (C++) | 139 | 740 |
-| `sonic-rs` | 170 | 1,100 |
-| glaze (C++) | 211 | 1,065 |
-| `serde_json_borrow` | 279 | 1,285 |
-| `serde_json` | 299 | 1,410 |
-| `simd-json` | 309 | 1,432 |
-| Boost.JSON (C++) | 359 | 1,594 |
-| RapidJSON (C++) | 462 | 2,457 |
+| **`jstrict`** | **77** | **363** |
+| yyjson (C) | 90 | 444 |
+| sonic-cpp (C++) | 93 | 767 |
+| `jiter` | 105 | 612 |
+| simdjson (C++) | 134 | 714 |
+| `sonic-rs` | 166 | 1,067 |
+| glaze (C++) | 208 | 1,091 |
+| `serde_json_borrow` | 268 | 1,230 |
+| `serde_json` | 288 | 1,338 |
+| `simd-json` | 295 | 1,375 |
+| Boost.JSON (C++) | 351 | 1,546 |
+| RapidJSON (C++) | 526 | 2,425 |
 
 </details>
 
@@ -317,32 +317,32 @@ This finds three or four fields in a text. Most libraries read the whole text fi
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| **`jstrict`** | **389** | **1,667** |
-| yyjson (C) | 456 | 2,209 |
-| `jiter` | 461 | 2,617 |
-| simdjson (C++) | 644 | 3,267 |
-| glaze (C++) | 718 | 3,387 |
-| `sonic-rs` | 1,036 | 5,134 |
-| `simd-json` | 1,144 | 5,292 |
-| `serde_json_borrow` | 1,156 | 4,600 |
-| RapidJSON (C++) | 1,295 | 6,434 |
-| `serde_json` | 1,446 | 5,146 |
+| **`jstrict`** | **392** | **1,586** |
+| `jiter` | 476 | 2,644 |
+| yyjson (C) | 503 | 2,374 |
+| simdjson (C++) | 647 | 3,266 |
+| glaze (C++) | 736 | 3,362 |
+| `sonic-rs` | 1,098 | 5,223 |
+| `serde_json_borrow` | 1,173 | 4,650 |
+| `simd-json` | 1,174 | 5,308 |
+| RapidJSON (C++) | 1,343 | 6,975 |
+| `serde_json` | 1,472 | 5,193 |
 
 <details>
 <summary>On the Apple M3 Max</summary>
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| **`jstrict`** | **94** | **442** |
-| `jiter` | 122 | 727 |
-| yyjson (C) | 135 | 609 |
-| simdjson (C++) | 211 | 1,201 |
-| glaze (C++) | 248 | 1,226 |
-| `simd-json` | 380 | 1,845 |
-| `sonic-rs` | 398 | 1,780 |
-| `serde_json_borrow` | 429 | 1,898 |
-| `serde_json` | 456 | 2,028 |
-| RapidJSON (C++) | 555 | 2,972 |
+| **`jstrict`** | **95** | **423** |
+| `jiter` | 120 | 698 |
+| yyjson (C) | 130 | 589 |
+| simdjson (C++) | 205 | 1,164 |
+| glaze (C++) | 244 | 1,182 |
+| `simd-json` | 377 | 1,781 |
+| `sonic-rs` | 390 | 1,749 |
+| `serde_json_borrow` | 418 | 1,832 |
+| `serde_json` | 443 | 1,937 |
+| RapidJSON (C++) | 603 | 2,990 |
 
 </details>
 
@@ -356,22 +356,22 @@ This finds three or four fields in a text. Most libraries read the whole text fi
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| glaze (C++) | **226** | **1,565** |
-| **`jstrict`** | 247 | 2,021 |
-| `sonic-rs` | 317 | 2,750 |
-| `serde_json` | 411 | 2,589 |
-| `simd-json` | 450 | 3,880 |
+| glaze (C++) | **227** | **1,545** |
+| **`jstrict`** | 244 | 2,011 |
+| `sonic-rs` | 310 | 2,788 |
+| `serde_json` | 392 | 2,587 |
+| `simd-json` | 444 | 3,937 |
 
 <details>
 <summary>On the Apple M3 Max</summary>
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| **`jstrict`** | **74** | 697 |
-| glaze (C++) | **75** | **587** |
-| `sonic-rs` | 95 | 894 |
-| `simd-json` | 160 | 1,351 |
-| `serde_json` | 187 | 1,120 |
+| **`jstrict`** | **73** | 675 |
+| glaze (C++) | **74** | **571** |
+| `sonic-rs` | 99 | 887 |
+| `simd-json` | 157 | 1,312 |
+| `serde_json` | 182 | 1,080 |
 
 </details>
 
@@ -385,32 +385,32 @@ This finds three or four fields in a text. Most libraries read the whole text fi
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| **`jstrict`** | **143** | **1,035** |
-| `serde_json_borrow` | 188 | **1,050** |
-| `jiter` | 198 | 1,237 |
-| yyjson (C) | 316 | 1,351 |
-| sonic-cpp (C++) | 442 | 1,358 |
-| `serde_json` | 464 | 2,188 |
-| RapidJSON (C++) | 560 | 1,941 |
-| `simd-json` | 609 | 1,705 |
-| `sonic-rs` | 3,172 | 6,025 |
-| Boost.JSON (C++) | 4,001 | 9,255 |
+| **`jstrict`** | **144** | **1,093** |
+| `serde_json_borrow` | 188 | **1,041** |
+| `jiter` | 201 | 1,261 |
+| yyjson (C) | 305 | 1,305 |
+| sonic-cpp (C++) | 438 | 1,358 |
+| `serde_json` | 466 | 2,161 |
+| RapidJSON (C++) | 606 | 1,928 |
+| `simd-json` | 613 | 1,703 |
+| `sonic-rs` | 3,134 | 6,381 |
+| Boost.JSON (C++) | 4,040 | 9,411 |
 
 <details>
 <summary>On the Apple M3 Max</summary>
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| **`jstrict`** | **48** | **322** |
-| `serde_json_borrow` | 89 | 476 |
-| `jiter` | 98 | 520 |
-| yyjson (C) | 105 | 556 |
-| `serde_json` | 123 | 644 |
-| `simd-json` | 178 | 718 |
-| RapidJSON (C++) | 197 | 717 |
-| sonic-cpp (C++) | 212 | 728 |
-| `sonic-rs` | 984 | 2,415 |
-| Boost.JSON (C++) | 1,588 | 4,242 |
+| **`jstrict`** | **46** | **309** |
+| `serde_json_borrow` | 87 | 457 |
+| `jiter` | 94 | 496 |
+| yyjson (C) | 103 | 534 |
+| `serde_json` | 121 | 625 |
+| `simd-json` | 166 | 699 |
+| RapidJSON (C++) | 189 | 686 |
+| sonic-cpp (C++) | 252 | 739 |
+| `sonic-rs` | 943 | 2,313 |
+| Boost.JSON (C++) | 1,513 | 4,055 |
 
 </details>
 
@@ -424,16 +424,16 @@ This finds three or four fields in a text. Most libraries read the whole text fi
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| **`jstrict`** | **2,062** | **7,748** |
-| `serde_json` | 9,644 | 37,260 |
+| **`jstrict`** | **2,079** | **7,694** |
+| `serde_json` | 9,705 | 37,450 |
 
 <details>
 <summary>On the Apple M3 Max</summary>
 
 | Library | Tweets, µs | Sensor |
 |---|--:|--:|
-| **`jstrict`** | **634** | **3,000** |
-| `serde_json` | 3,695 | 15,960 |
+| **`jstrict`** | **609** | **2,933** |
+| `serde_json` | 3,686 | 15,450 |
 
 </details>
 
@@ -447,28 +447,28 @@ I used the documents above while I worked on the speed of `jstrict`, so they cou
 
 |  | `jstrict` | Fastest other |
 |---|--:|:--|
-| Read and use MDN, µs | 427 | **379**<br>simdjson (C++) |
-| Read and use npm, µs | **993** | 1,082<br>simdjson (C++) |
-| Read MDN to change it, µs | **438** | 576<br>yyjson (C) |
-| Read npm to change it, µs | 1,073 | **991**<br>`sonic-rs` |
-| Check MDN, µs | **253** | 267<br>simdjson (C++) |
-| Check npm, µs | **500** | 727<br>simdjson (C++) |
-| Write MDN, µs | **202** | 233<br>yyjson (C) |
-| Write npm, µs | **591** | 671<br>yyjson (C) |
+| Read and use MDN, µs | 421 | **383**<br>simdjson (C++) |
+| Read and use npm, µs | **994** | 1,081<br>yyjson (C) |
+| Read MDN to change it, µs | **396** | 578<br>yyjson (C) |
+| Read npm to change it, µs | **899** | 1,078<br>`sonic-rs` |
+| Check MDN, µs | **230** | 268<br>simdjson (C++) |
+| Check npm, µs | **476** | 732<br>simdjson (C++) |
+| Write MDN, µs | **194** | 256<br>yyjson (C) |
+| Write npm, µs | **579** | 726<br>yyjson (C) |
 
 <details>
 <summary>On the Apple M3 Max</summary>
 
 |  | `jstrict` | Fastest other |
 |---|--:|:--|
-| Read and use MDN, µs | **125** | 135<br>simdjson (C++) |
-| Read and use npm, µs | **320** | 375<br>yyjson (C) |
-| Read MDN to change it, µs | **127** | 172<br>`sonic-rs` |
-| Read npm to change it, µs | **311** | **305**<br>`sonic-rs` |
-| Check MDN, µs | **79** | 92<br>simdjson (C++) |
-| Check npm, µs | **181** | 262<br>simdjson (C++) |
-| Write MDN, µs | **51** | 57<br>yyjson (C) |
-| Write npm, µs | **166** | 181<br>yyjson (C) |
+| Read and use MDN, µs | **118** | 130<br>simdjson (C++) |
+| Read and use npm, µs | **319** | 374<br>simdjson (C++) |
+| Read MDN to change it, µs | **118** | 171<br>`sonic-rs` |
+| Read npm to change it, µs | **281** | 296<br>`sonic-rs` |
+| Check MDN, µs | **75** | 90<br>simdjson (C++) |
+| Check npm, µs | **173** | 242<br>simdjson (C++) |
+| Write MDN, µs | **49** | 53<br>yyjson (C) |
+| Write npm, µs | **163** | **165**<br>yyjson (C) |
 
 </details>
 
@@ -478,42 +478,41 @@ Comparing two values with `==` takes `jstrict` and `serde_json_borrow` the same 
 
 ## Where other libraries are faster
 
-I timed 1,348 pairs of an operation and an input, and generated most of the inputs to find weak spots. Another library was more than 5% faster in 556 of them on the i9 and in 498 on the M3 Max. About a third of the time, that was yyjson. In 273 and 225 of the pairs, one of the Rust crates was faster. These are the main cases.
+I timed 1,348 pairs of an operation and an input, and generated most of the inputs to find weak spots. Another library was more than 5% faster in 494 of them on the i9 and in 469 on the M3 Max. About a third of the time, that was yyjson. In 230 and 201 of the pairs, one of the Rust crates was faster. These are the main cases.
 
 <!-- table: lost faster -->
 
 |  | `jstrict` | Fastest other |
 |---|--:|:--|
-| Read and use a sensor | 2,887 | **2,400**<br>yyjson (C) |
-| Read and use the map, µs | 8,673 | **6,039**<br>yyjson (C) |
-| Read and use 20 bytes | 224 | **134**<br>yyjson (C) |
-| Read and use strings with an escape, µs | 34 | **12**<br>simdjson (C++) |
-| Read the papers to change them, ms | 18 | **12**<br>`sonic-rs` |
-| Read a sensor into a type | 3,711 | **2,750**<br>glaze (C++) |
-| Check 1 byte | 44 | **20**<br>`serde_json` |
-| Look up fields in a sensor | 1,850 | **751**<br>simdjson On-Demand (C++), lazy |
-| Look up fields at the start of 1&nbsp;MB | 901,800 | **1,196**<br>`sonic-rs`, lazy |
-| Write the poems, µs | 1,498 | **950**<br>yyjson (C) |
-| Write a sensor from a type | 2,021 | **1,565**<br>glaze (C++) |
-| Compare the map, µs | 1,635 | **940**<br>sonic-cpp (C++) |
+| Read and use a sensor | 2,841 | **2,298**<br>yyjson (C) |
+| Read and use the map, µs | 8,546 | **6,055**<br>yyjson (C) |
+| Read and use 20 bytes | 218 | **133**<br>yyjson (C) |
+| Read and use strings with an escape, µs | 32 | **12**<br>simdjson (C++) |
+| Read the papers to change them, ms | 18 | **13**<br>`sonic-rs` |
+| Read a sensor into a type | 3,732 | **2,772**<br>glaze (C++) |
+| Check 1 byte | 40 | **19**<br>`serde_json` |
+| Look up fields in a sensor | 1,769 | **748**<br>simdjson On-Demand (C++), lazy |
+| Look up fields at the start of 1&nbsp;MB | 845,400 | **1,190**<br>`sonic-rs`, lazy |
+| Write the poems, µs | 1,547 | **985**<br>yyjson (C) |
+| Write a sensor from a type | 2,011 | **1,545**<br>glaze (C++) |
+| Compare the map, µs | 1,595 | **930**<br>sonic-cpp (C++) |
 
 <details>
 <summary>On the Apple M3 Max</summary>
 
 |  | `jstrict` | Fastest other |
 |---|--:|:--|
-| Read and use a sensor | 934 | **820**<br>yyjson (C) |
-| Read and use the map, µs | 2,552 | **1,699**<br>yyjson (C) |
-| Read and use 20 bytes | 76 | **53**<br>yyjson (C) |
-| Read and use strings with an escape | 11,670 | **3,807**<br>simdjson (C++) |
-| Read the papers to change them, µs | 4,658 | **3,184**<br>`sonic-rs` |
-| Read a sensor into a type | 1,512 | **945**<br>glaze (C++) |
-| Check 1 byte | 14 | **7.5**<br>glaze (C++) |
-| Look up fields in a sensor | 682 | **335**<br>simdjson On-Demand (C++), lazy |
-| Look up fields at the start of 1&nbsp;MB | 386,000 | **535**<br>`sonic-rs`, lazy |
-| Write the poems, µs | 314 | **270**<br>yyjson (C) |
-| Write a sensor from a type | 697 | **587**<br>glaze (C++) |
-| Compare the map, µs | 369 | **326**<br>yyjson (C) |
+| Read and use the map, µs | 2,419 | **1,634**<br>yyjson (C) |
+| Read and use 20 bytes | 73 | **52**<br>yyjson (C) |
+| Read and use strings with an escape | 10,470 | **3,728**<br>simdjson (C++) |
+| Read the papers to change them, µs | 4,312 | **3,094**<br>`sonic-rs` |
+| Read a sensor into a type | 1,466 | **910**<br>glaze (C++) |
+| Check 1 byte | 12 | **7.3**<br>glaze (C++) |
+| Look up fields in a sensor | 643 | **313**<br>simdjson On-Demand (C++), lazy |
+| Look up fields at the start of 1&nbsp;MB | 376,500 | **525**<br>`sonic-rs`, lazy |
+| Write the poems, µs | 323 | **248**<br>yyjson (C) |
+| Write a sensor from a type | 675 | **571**<br>glaze (C++) |
+| Compare the map, µs | 353 | **323**<br>yyjson (C) |
 
 </details>
 
@@ -525,18 +524,18 @@ I timed 1,348 pairs of an operation and an input, and generated most of the inpu
 
 ## Older x86 CPUs
 
-`jstrict` picks the instructions when your program runs. It uses AVX2 to read a text into a `Document`, a `Value` or a `RawValue`. The table shows the times on the i9 with AVX2 and with only SSE2. For these two documents, AVX2 gains 4% at most. Writing always uses SSE2. So does reading your own types, except where `jstrict` steps over [a whole value](simd.md#instruction-sets).
+`jstrict` picks the instructions when your program runs. It uses AVX2 to read a text into a `Document`, a `Value` or a `RawValue`. The table shows the times on the i9 with AVX2 and with only SSE2. For these two documents, AVX2 gains 11% at most. Writing always uses SSE2. So does reading your own types, except where `jstrict` steps over [a whole value](simd.md#instruction-sets).
 
 <!-- table: own levels -->
 
 |  | AVX2 | SSE2 |
 |---|--:|--:|
-| Read the tweets, µs | 433 | 450 |
-| Read a sensor | 1,342 | 1,385 |
-| Read the tweets to change them, µs | 592 | 610 |
-| Read a sensor to change it | 2,462 | 2,450 |
-| Check the tweets, µs | 373 | 370 |
-| Check a sensor | 1,024 | 1,031 |
+| Read the tweets, µs | 419 | 414 |
+| Read a sensor | 1,323 | 1,390 |
+| Read the tweets to change them, µs | 531 | 563 |
+| Read a sensor to change it | 2,260 | 2,380 |
+| Check the tweets, µs | 346 | 350 |
+| Check a sensor | 948 | 1,064 |
 
 <!-- /table -->
 
@@ -548,14 +547,14 @@ I timed 1,348 pairs of an operation and an input, and generated most of the inpu
 - All libraries allocate with jemalloc 5.4.0, also those in C and C++.
 - Rust code is built with Rust 1.100.1 in release mode, with thin LTO and one codegen unit. C and C++ code is built with clang and `-O3`, in version 23.1.8 on the i9 and Apple's 21.0.0 on the M3 Max. On the i9, sonic-cpp is built with gcc 16.2.1.
 - No build is for a specific CPU. `sonic-rs` picks its instructions when it is compiled, so it doesn't use AVX2 on the i9. It would with `-C target-cpu=x86-64-v3`.
-- For the documents in the tables of each task, and for MDN and npm, a time is the median of at least twelve runs. For all other inputs, it is the median of three, except for two texts of 64&nbsp;MB that ran once on the i9. In a run, all libraries take turns seven times, with the documents in a new order each time.
-- I compared one half of the twelve runs with the other. Nine of ten times differ by less than 1.1% on the i9 and by less than 3.5% on the M3 Max. I treat differences below 5% as a tie.
-- On the i9, a time also depends on where the compiler puts a jump. I made a second build with the jumps in other places, and nine of ten times were within 15% of those of the first one. There, another library was more than 5% faster in 556 of 1,342 pairs.
+- For the documents in the tables of each task, and for MDN and npm, a time is the median of at least twelve runs. For all other inputs, it is the median of three on the i9 and of six on the M3 Max. Two texts of 64&nbsp;MB ran only once on the i9. In a run, all libraries take turns seven times, with the documents in a new order each time.
+- For the documents in the tables, I compared one half of the runs with the other. Nine of ten times differ by less than 1.1% on the i9 and by less than 2.8% on the M3 Max. I treat differences below 5% as a tie.
+- On the i9, a time also depends on where the compiler puts a jump. I made a second build with the jumps in other places, and nine of ten times were within 15% of those of the first one. There, another library was more than 5% faster in 473 of 1,342 pairs.
 - I haven't timed libraries for other languages, such as `sonic` for Go.
 
 ## Libraries
 
-I measured `jstrict` 1.1.0 on 29 December 2026 against these versions.
+I measured `jstrict` 1.2.0 on 1 January 2027 against these versions.
 
 | Library | What it is |
 |---|---|

@@ -9,7 +9,9 @@ In [the benchmarked documents](benchmarks.md#inputs), most keys and strings are 
 - There is no first pass that lists the positions of all tokens. The parser goes from token to token, and the vectors help it to find where the current one ends.
 - The next token can't be loaded before that end is known, unless the CPU can guess it. So a kernel that answers sooner beats one that tests more bytes.
 
-UTF-8 is checked before all that. While `jstrict` copies the text for the parser, it finds out how far the text is ASCII, and the [`simdutf8`](https://crates.io/crates/simdutf8) crate checks the rest. After that, the parser only looks for ASCII bytes and can step over all others.
+`jstrict` checks UTF-8 before all that, while it copies the text for the parser. The copy goes in blocks of 64 bytes, and a block of ASCII needs no check. A character of several bytes has no ASCII byte in it, so it can't cross from a block with other bytes into a block of ASCII. The [`simdutf8`](https://crates.io/crates/simdutf8) crate therefore checks only the stretches of blocks that aren't ASCII. In `twitter.json` they are about a quarter of the text. If such a stretch passes 4 KB, `simdutf8` checks the rest of the text in one piece. After that, the parser only looks for ASCII bytes and can step over all others.
+
+`Document::parse_owned` keeps the buffer that it gets and makes no copy, so `simdutf8` checks that buffer as a whole. `from_str`, `from_str_seed` and `RawValue::parse` take a `&str`, which is UTF-8 already. They copy it and don't check it again.
 
 ## The end of a string
 
@@ -20,9 +22,22 @@ stop = ((b ^ 0x02) <= 0x20)
      | (b == 0x5C)
 ```
 
+SSE2 and AVX2 compare bytes only as signed numbers. So the kernels for x86-64 flip the bit `0x80` in the same step, which turns the order of unsigned bytes into that of signed ones. The comparison is then `(b ^ 0x82) < 0xA1` with signed bytes, and it marks the same bytes. The SSE2 test of 64 bytes at once is the exception. It takes the smallest of four bytes, and SSE2 has a minimum only for unsigned bytes.
+
 With SSE2, AVX2 and NEON, the first 16 bytes of a key are tested together. Portable code takes them as two words of 8 bytes. On x86-64, the first 16 bytes of a string value are tested together too. NEON takes longer to hand a mask to the integer registers. There, and in portable code, the first 24 bytes of a value are tested as three words of 8 bytes. What is longer goes on in blocks of 64 bytes.
 
 A key also has a branch for each length up to 15. The same keys come again and again, so the CPU guesses the length and loads the next token early.
+
+## The digits of a number
+
+On AArch64 and in portable code, the parser takes 8 bytes as one number. A byte below `0` borrows in a subtraction. A byte above `9` reaches its highest bit in an addition. So an addition and a subtraction side by side mark the first byte that isn't a digit.
+
+```text
+other = ((w + 0x4646464646464646) | (w - 0x3030303030303030))
+      & 0x8080808080808080
+```
+
+A number with 8 digits or more takes a second step, and the CPU has to guess whether there is one. On x86-64, the parser counts 16 digits at once with SSE2, so nearly every number takes one step. There, a list of integers with 1 to 9 digits takes 0.7 to 0.8 times as long as with words of 8 bytes.
 
 ## Whitespace
 
@@ -77,6 +92,7 @@ Portable code tests a string 8 bytes at a time as one number. `--cfg jstrict_sca
 - Each level is a type, and a value of it can only be made where the CPU has the instructions. So having such a value is the proof that they may run.
 - The text that the parser reads has 64 zero bytes after it, and no load is longer than that. A zero byte is a control character, and it is neither a digit nor whitespace, so every kernel stops there. On Unix, a test places these buffers in front of a page that can't be read.
 - The parser steps over bytes without a check only if a kernel or a comparison has shown that none of them is zero. Every kernel is tested for this with every byte in every position.
+- The parser treats its copy of a text as a `str` without another check. Either `jstrict` checked the bytes while it copied them, or the caller passed a `&str`. A test compares that check with the one of the standard library, with whole and broken characters at every border of a block.
 - Miri runs the unit tests with SSE2, with NEON and with the portable code, and the tests of the kernels also with AVX2.
 
 ## What didn't work
@@ -84,5 +100,7 @@ Portable code tests a string 8 bytes at a time as one number. `--cfg jstrict_sca
 - A branch for each length of a string value or a number, as keys have it. Some files were read up to 1.2 times as fast, but strings with random lengths took two to three times as long. The CPU can't guess those.
 - Counting whitespace in words of eight bytes. In one indented file, that saved 12 to 19% of the instructions and took 21 to 44% more time. What stayed is a comparison with eight spaces, for long whitespace after a colon or around the whole text.
 - A level for SSE4.2. Files took between 2% less and 6% more time than with SSE2, and each level is another copy of the parser.
-- Vectors for the digits after the point, in the parser. They take longer to give an answer than a test of eight bytes as one number. Files with many decimals took about 1.2 times as long on the M3 Max. The code that reads your own types still uses them.
+- Vectors for the digits after the point, in the parser on AArch64. NEON takes longer to give an answer than a test of eight bytes as one number. Files with many decimals took about 1.2 times as long on the M3 Max. The code that reads your own types still uses them.
 - Testing the first 16 bytes of a value as two words without a branch between them. Every token then waits for both, and documents with short strings took 1.1 to 1.2 times as long on the M3 Max.
+- AVX2 for the first 32 bytes of a string value. Strings of random lengths up to 63 bytes took 1.15 times as long on the i9, and the benchmarked files stayed within 3%.
+- Checking stretches of UTF-8 together when fewer than 512 bytes of ASCII lie between them. That saves calls of the check, and `twitter.json` still took 1.5% longer on the i9.
