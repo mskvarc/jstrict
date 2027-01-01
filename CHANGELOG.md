@@ -75,6 +75,7 @@
 
 #### 🧪 Tests
 
+- **scan:** keep Miri's AVX2 build to short texts
 - **scan:** close two gaps of the UTF-8 copy
 - **scan:** reach the long-run rule under Miri
 
